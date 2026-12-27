@@ -2625,6 +2625,225 @@ fn draw_asko_va2017(
     painter.rect_stroke(rect, 3.0_f32, egui::Stroke::new(border_w, border_col));
 }
 
+
+/// Рисует автоматические выключатели Hager серий MCN / MC / MB / HMX (1P–4P):
+/// фирменная бирюзовая плашка «:hager», обозначение и номинал (C10 / C16 / B16) с рамкой «6000»,
+/// фирменный серо-стальной рычажок с белой риской «I» и нижнее прозрачное окошко-клипса под бирку.
+fn draw_hager_mcb(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    dev: &PlacedDevice,
+    is_selected: bool,
+) {
+    let w = rect.width();
+    let h = rect.height();
+    let cx = rect.center().x;
+    let cy = rect.center().y;
+    let poles = dev.pole_count().clamp(1, 4);
+    let pole_w = w / poles as f32;
+
+    // 1. Внешний светло-серый корпус Hager (85 мм)
+    painter.rect_filled(rect, 3.0_f32, egui::Color32::from_rgb(236, 240, 244));
+
+    // Пропорция выступающего пластрона: 45 мм из 85 мм (~52.9%)
+    let plastron_h = (h * (45.0 / 85.0)).clamp(h * 0.48, h - 18.0);
+    let plastron = egui::Rect::from_center_size(
+        egui::pos2(cx, cy),
+        egui::vec2(w, plastron_h),
+    );
+
+    // 2. Верхние и нижние клеммы (строго совпадают с wiring.rs)
+    let top_y = rect.top() + (h * 0.105).clamp(6.0, 14.0);
+    let bot_y = rect.bottom() - (h * 0.105).clamp(6.0, 14.0);
+    let screw_r = (pole_w * 0.17).clamp(3.0, 6.0);
+
+    for i in 0..poles {
+        let px = rect.left() + pole_w * (i as f32 + 0.5);
+        draw_terminal_screw(painter, egui::pos2(px, top_y), screw_r);
+        draw_terminal_screw(painter, egui::pos2(px, bot_y), screw_r);
+        if i > 0 {
+            let seam_x = rect.left() + pole_w * i as f32;
+            painter.line_segment(
+                [egui::pos2(seam_x, rect.top() + 1.0), egui::pos2(seam_x, rect.bottom() - 1.0)],
+                egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(198, 208, 220)),
+            );
+        }
+    }
+
+    // 3. Передний пластрон 45 мм
+    painter.rect_filled(plastron, 1.5_f32, egui::Color32::from_rgb(247, 249, 251));
+    painter.rect_stroke(
+        plastron,
+        1.5_f32,
+        egui::Stroke::new(0.9_f32, egui::Color32::from_rgb(154, 166, 180)),
+    );
+    if poles > 1 {
+        for i in 1..poles {
+            let seam_x = rect.left() + pole_w * i as f32;
+            painter.line_segment(
+                [egui::pos2(seam_x, plastron.top()), egui::pos2(seam_x, plastron.bottom())],
+                egui::Stroke::new(0.7_f32, egui::Color32::from_rgb(214, 222, 232)),
+            );
+        }
+    }
+
+    // 4. Фирменная бирюзовая полоска + «:hager» вверху первого полюса
+    let hager_blue = egui::Color32::from_rgb(0, 146, 206);
+    let logo_y = plastron.top() + plastron_h * 0.085;
+    let bar_w = (pole_w * 0.30).clamp(6.0, 14.0);
+    let bar_h = (plastron_h * 0.055).clamp(2.6, 4.5);
+    let bar_rect = egui::Rect::from_min_size(
+        egui::pos2(plastron.left() + 2.5, logo_y - bar_h * 0.5),
+        egui::vec2(bar_w, bar_h),
+    );
+    painter.rect_filled(bar_rect, 1.0_f32, hager_blue);
+    painter.text(
+        egui::pos2(bar_rect.right() + 1.5, logo_y),
+        egui::Align2::LEFT_CENTER,
+        ":hager",
+        egui::FontId::proportional((pole_w * 0.21).clamp(5.6, 8.6)),
+        hager_blue,
+    );
+
+    // 5. Обозначение (QF1...) и номинал (C10 / C16 / C25) + рамка 6000
+    let first_cx = rect.left() + pole_w * 0.5;
+    painter.text(
+        egui::pos2(if poles > 1 { cx } else { first_cx }, plastron.top() + plastron_h * 0.22),
+        egui::Align2::CENTER_CENTER,
+        &dev.designation,
+        egui::FontId::proportional((pole_w * 0.25).clamp(6.4, 9.8)),
+        egui::Color32::from_rgb(15, 23, 42),
+    );
+
+    painter.text(
+        egui::pos2(first_cx, plastron.top() + plastron_h * 0.35),
+        egui::Align2::CENTER_CENTER,
+        &dev.rating,
+        egui::FontId::proportional((pole_w * 0.27).clamp(6.8, 10.2)),
+        egui::Color32::from_rgb(51, 65, 85),
+    );
+
+    if poles >= 2 {
+        let box_cx = rect.left() + pole_w * 1.5;
+        let box_r = egui::Rect::from_center_size(
+            egui::pos2(box_cx, plastron.top() + plastron_h * 0.35),
+            egui::vec2((pole_w * 0.56).clamp(11.0, 20.0), (plastron_h * 0.10).clamp(5.5, 8.8)),
+        );
+        painter.rect_stroke(
+            box_r,
+            0.8_f32,
+            egui::Stroke::new(0.7_f32, egui::Color32::from_rgb(100, 116, 139)),
+        );
+        painter.text(
+            box_r.center(),
+            egui::Align2::CENTER_CENTER,
+            "6000",
+            egui::FontId::proportional((box_r.height() * 0.72).clamp(5.0, 7.4)),
+            egui::Color32::from_rgb(71, 85, 105),
+        );
+    }
+
+    // 6. Фирменный серо-стальной рычажок Hager с барабаном и белой риской «I»
+    let lever_y = plastron.top() + plastron_h * 0.56;
+    let lever_w = (w - 5.0).max(10.0);
+    let lever_h = (plastron_h * 0.22).clamp(9.0, 16.5);
+
+    // Утопленный цилиндр-барабан за рычажком
+    let drum = egui::Rect::from_center_size(
+        egui::pos2(cx, lever_y + lever_h * 0.12),
+        egui::vec2(lever_w, lever_h * 0.92),
+    );
+    painter.rect_filled(drum, 2.0_f32, egui::Color32::from_rgb(106, 118, 132));
+    painter.rect_stroke(
+        drum,
+        2.0_f32,
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(71, 85, 105)),
+    );
+
+    // Выступающая серая ручка рычажка (верхняя часть)
+    let grip = egui::Rect::from_min_size(
+        egui::pos2(drum.left() + 0.5, lever_y - lever_h * 0.44),
+        egui::vec2(lever_w - 1.0, lever_h * 0.54),
+    );
+    painter.rect_filled(grip, 2.0_f32, egui::Color32::from_rgb(144, 156, 170));
+    painter.rect_filled(
+        egui::Rect::from_min_size(grip.min, egui::vec2(grip.width(), (grip.height() * 0.34).max(1.8))),
+        1.5_f32,
+        egui::Color32::from_rgb(186, 196, 208),
+    );
+    painter.rect_stroke(
+        grip,
+        2.0_f32,
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(82, 94, 108)),
+    );
+
+    // Белая вертикальная риска «I» на барабане под ручкой для каждого полюса
+    for i in 0..poles {
+        let px = rect.left() + pole_w * (i as f32 + 0.5);
+        painter.line_segment(
+            [
+                egui::pos2(px, grip.bottom() + 1.5),
+                egui::pos2(px, (drum.bottom() - 1.5).max(grip.bottom() + 3.0)),
+            ],
+            egui::Stroke::new(1.2_f32, egui::Color32::from_rgb(241, 245, 249)),
+        );
+    }
+
+    // 7. Фирменное прозрачное откидное окошко под бирку (one konekt) внизу пластрона
+    let win_top = plastron.top() + plastron_h * 0.74;
+    let win_bot = plastron.bottom() - 1.8;
+    let label_win = egui::Rect::from_min_max(
+        egui::pos2(plastron.left() + 2.2, win_top),
+        egui::pos2(plastron.right() - 2.2, win_bot),
+    );
+    painter.rect_filled(label_win, 1.8_f32, egui::Color32::from_rgb(228, 237, 245));
+    // Легкий стеклянный блик по верхнему краю крышки
+    painter.line_segment(
+        [
+            egui::pos2(label_win.left() + 1.5, label_win.top() + 1.2),
+            egui::pos2(label_win.right() - 1.5, label_win.top() + 1.2),
+        ],
+        egui::Stroke::new(1.1_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 200)),
+    );
+    // Утолщенная прозрачная нижняя кромка-защелка
+    painter.line_segment(
+        [
+            egui::pos2(label_win.left() + 1.0, label_win.bottom() - 0.8),
+            egui::pos2(label_win.right() - 1.0, label_win.bottom() - 0.8),
+        ],
+        egui::Stroke::new(1.6_f32, egui::Color32::from_rgb(156, 186, 210)),
+    );
+    painter.rect_stroke(
+        label_win,
+        1.8_f32,
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(138, 168, 192)),
+    );
+
+    let caption = if !dev.room.is_empty() {
+        &dev.room
+    } else if !dev.load_label.is_empty() {
+        &dev.load_label
+    } else {
+        &dev.article
+    };
+    painter.text(
+        label_win.center(),
+        egui::Align2::CENTER_CENTER,
+        caption,
+        egui::FontId::proportional((label_win.height() * 0.56).clamp(6.2, 8.8)),
+        egui::Color32::from_rgb(30, 41, 59),
+    );
+
+    // Внешняя рамка и подсветка выделения
+    let border_col = if is_selected {
+        egui::Color32::from_rgb(37, 99, 235)
+    } else {
+        egui::Color32::from_rgb(100, 116, 139)
+    };
+    let border_w = if is_selected { 2.4_f32 } else { 1.0_f32 };
+    painter.rect_stroke(rect, 3.0_f32, egui::Stroke::new(border_w, border_col));
+}
+
 pub fn draw_device_front(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -2678,6 +2897,10 @@ pub fn draw_device_front(
     }
     if art_up.starts_with("VA-2017") || art_up.starts_with("ВА-2017") {
         draw_asko_va2017(painter, rect, dev, is_selected);
+        return;
+    }
+    if dev.brand.eq_ignore_ascii_case("Hager") && dev.category == DeviceCategory::Breaker {
+        draw_hager_mcb(painter, rect, dev, is_selected);
         return;
     }
     let w = rect.width();
