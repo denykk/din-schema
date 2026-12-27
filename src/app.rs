@@ -37,7 +37,11 @@ pub struct DinSchemaApp {
     px_per_mm: f32,
     view_mode: ViewMode,
     dragging_device_id: Option<u64>,
+    dragging_catalog_item: Option<DeviceTemplate>,
     drop_target: Option<(usize, usize)>,
+    drop_can_fit: bool,
+    undo_stack: Vec<Project>,
+    redo_stack: Vec<Project>,
     wiring_mode: bool,
     show_wires: bool,
     active_wire_color: WireColor,
@@ -79,7 +83,11 @@ impl DinSchemaApp {
             px_per_mm: 1.85_f32,
             view_mode: ViewMode::Layout,
             dragging_device_id: None,
+            dragging_catalog_item: None,
             drop_target: None,
+            drop_can_fit: true,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
             wiring_mode: false,
             show_wires: true,
             active_wire_color: WireColor::L1,
@@ -93,6 +101,8 @@ impl DinSchemaApp {
         };
 
         app.add_demo_layout();
+        app.undo_stack.clear();
+        app.redo_stack.clear();
         app.mark_saved_snapshot();
         app
     }
@@ -151,7 +161,68 @@ impl DinSchemaApp {
             .unwrap_or(&self.enclosures[0])
     }
 
+    fn push_undo_snapshot(&mut self) {
+        self.undo_stack.push(self.project.clone());
+        if self.undo_stack.len() > 100 {
+            self.undo_stack.remove(0);
+        }
+        self.redo_stack.clear();
+    }
+
+    fn action_undo(&mut self) {
+        if let Some(prev) = self.undo_stack.pop() {
+            self.redo_stack.push(self.project.clone());
+            self.project = prev;
+            if let Some(id) = self.selected_device_id {
+                if self.find_device_location(id).is_none() {
+                    self.selected_device_id = None;
+                }
+            }
+            if let Some(wid) = self.selected_wire_id {
+                if !self.project.wires.iter().any(|w| w.id == wid) {
+                    self.selected_wire_id = None;
+                }
+            }
+            self.wiring_start = None;
+            self.dragging_wire = None;
+            self.dragging_device_id = None;
+            self.dragging_catalog_item = None;
+            self.status_message = "Скасовано дію (Ctrl+Z).".to_string();
+        }
+    }
+
+    fn action_redo(&mut self) {
+        if let Some(next) = self.redo_stack.pop() {
+            self.undo_stack.push(self.project.clone());
+            self.project = next;
+            if let Some(id) = self.selected_device_id {
+                if self.find_device_location(id).is_none() {
+                    self.selected_device_id = None;
+                }
+            }
+            if let Some(wid) = self.selected_wire_id {
+                if !self.project.wires.iter().any(|w| w.id == wid) {
+                    self.selected_wire_id = None;
+                }
+            }
+            self.wiring_start = None;
+            self.dragging_wire = None;
+            self.dragging_device_id = None;
+            self.dragging_catalog_item = None;
+            self.status_message = "Повернено дію (Ctrl+Y).".to_string();
+        }
+    }
+
     fn place_device_on_row(&mut self, tpl: &DeviceTemplate, row_idx: usize) -> Option<u64> {
+        self.place_device_at(tpl, row_idx, None)
+    }
+
+    fn place_device_at(
+        &mut self,
+        tpl: &DeviceTemplate,
+        row_idx: usize,
+        insert_idx: Option<usize>,
+    ) -> Option<u64> {
         let enc = self.current_enclosure().clone();
         let max_mm = enc.rail_width_mm();
         let row = self.project.rows.get(row_idx)?;
@@ -168,6 +239,7 @@ impl DinSchemaApp {
             return None;
         }
 
+        self.push_undo_snapshot();
         let id = self.project.next_device_id;
         self.project.next_device_id += 1;
         let designation = self.project.next_designation(&tpl.default_prefix);
@@ -201,10 +273,57 @@ impl DinSchemaApp {
             cable_len_m: 0.0,
         };
 
-        self.project.rows[row_idx].devices.push(placed);
+        let len = self.project.rows[row_idx].devices.len();
+        let pos = insert_idx.unwrap_or(len).min(len);
+        self.project.rows[row_idx].devices.insert(pos, placed);
+        self.active_row = row_idx;
+        self.selected_wire_id = None;
         self.selected_device_id = Some(id);
         self.status_message = format!("Додано {} ({}).", tpl.article, enc.rail_label(row_idx));
         Some(id)
+    }
+
+    fn duplicate_selected(&mut self) {
+        let Some(id) = self.selected_device_id else {
+            return;
+        };
+        let Some((r_idx, d_idx)) = self.find_device_location(id) else {
+            return;
+        };
+        let enc = self.current_enclosure().clone();
+        let orig = self.project.rows[r_idx].devices[d_idx].clone();
+        let max_mm = enc.rail_width_mm();
+        let used_mm = self.project.rows[r_idx].used_width_mm();
+        let need_mm = orig.physical_width_mm();
+
+        if used_mm + need_mm > max_mm + 0.1 {
+            self.status_message = format!(
+                "Не вистачає місця ({}) для дублювання: потрібно {:.0} мм, вільно {:.0} мм.",
+                enc.rail_label(r_idx),
+                need_mm,
+                (max_mm - used_mm).max(0.0)
+            );
+            return;
+        }
+
+        self.push_undo_snapshot();
+        let prefix: String = orig
+            .designation
+            .chars()
+            .take_while(|c| !c.is_ascii_digit())
+            .collect();
+        let prefix_str = if prefix.trim().is_empty() { "QF" } else { prefix.trim() };
+        let new_id = self.project.next_device_id;
+        self.project.next_device_id += 1;
+        let new_desig = self.project.next_designation(prefix_str);
+        let mut dup = orig.clone();
+        dup.id = new_id;
+        dup.designation = new_desig.clone();
+        self.project.rows[r_idx].devices.insert(d_idx + 1, dup);
+        self.selected_device_id = Some(new_id);
+        self.selected_wire_id = None;
+        self.active_row = r_idx;
+        self.status_message = format!("Здубльовано {} → {}.", orig.designation, new_desig);
     }
 
     fn find_device_mut(&mut self, id: u64) -> Option<&mut PlacedDevice> {
@@ -233,9 +352,11 @@ impl DinSchemaApp {
             return;
         };
         let target = d_idx as isize + delta;
-        let row = &mut self.project.rows[r_idx];
-        if target >= 0 && (target as usize) < row.devices.len() {
-            row.devices.swap(d_idx, target as usize);
+        if target >= 0 && (target as usize) < self.project.rows[r_idx].devices.len() {
+            self.push_undo_snapshot();
+            self.project.rows[r_idx]
+                .devices
+                .swap(d_idx, target as usize);
         }
     }
 
@@ -263,6 +384,7 @@ impl DinSchemaApp {
             return;
         }
 
+        self.push_undo_snapshot();
         let dev = self.project.rows[r_idx].devices.remove(d_idx);
         self.project.rows[target_row].devices.push(dev);
         self.active_row = target_row;
@@ -284,6 +406,7 @@ impl DinSchemaApp {
             if src_idx == insert_idx {
                 return;
             }
+            self.push_undo_snapshot();
             let dev = self.project.rows[src_rail].devices.remove(src_idx);
             let len = self.project.rows[target_rail].devices.len();
             self.project.rows[target_rail]
@@ -306,6 +429,7 @@ impl DinSchemaApp {
             return;
         }
 
+        self.push_undo_snapshot();
         let dev = self.project.rows[src_rail].devices.remove(src_idx);
         let len = self.project.rows[target_rail].devices.len();
         let desig = dev.designation.clone();
@@ -321,6 +445,7 @@ impl DinSchemaApp {
             return;
         };
         if let Some((r_idx, d_idx)) = self.find_device_location(id) {
+            self.push_undo_snapshot();
             let removed = self.project.rows[r_idx].devices.remove(d_idx);
             for row in &mut self.project.rows {
                 for dev in &mut row.devices {
@@ -347,6 +472,9 @@ impl DinSchemaApp {
         let Some(wid) = self.selected_wire_id else {
             return;
         };
+        if self.project.wires.iter().any(|w| w.id == wid) {
+            self.push_undo_snapshot();
+        }
         let before = self.project.wires.len();
         self.project.wires.retain(|w| w.id != wid);
         if self.project.wires.len() < before {
@@ -405,11 +533,32 @@ impl DinSchemaApp {
         let painter = ui.painter_at(rail_rect);
 
         let pointer_pos = ui.ctx().pointer_interact_pos();
-        let is_drag_hover = self.dragging_device_id.is_some()
-            && pointer_pos.map(|p| rail_rect.contains(p)).unwrap_or(false);
+        let is_any_drag = self.dragging_device_id.is_some() || self.dragging_catalog_item.is_some();
+        let is_drag_hover = is_any_drag
+            && pointer_pos.map(|p| rail_rect.expand2(egui::vec2(4.0, 8.0)).contains(p)).unwrap_or(false);
+        let drag_fits_here = if let Some(drag_id) = self.dragging_device_id {
+            if let Some((src_r, src_d)) = self.find_device_location(drag_id) {
+                if src_r == rail_idx {
+                    true
+                } else {
+                    let need_mm = self.project.rows[src_r].devices[src_d].physical_width_mm();
+                    used_mm + need_mm <= enc.rail_width_mm() + 0.1
+                }
+            } else {
+                false
+            }
+        } else if let Some(ref tpl) = self.dragging_catalog_item {
+            used_mm + tpl.physical_width_mm() <= enc.rail_width_mm() + 0.1
+        } else {
+            true
+        };
 
         let frame_border = if is_drag_hover {
-            egui::Color32::from_rgb(16, 185, 129)
+            if drag_fits_here {
+                egui::Color32::from_rgb(16, 185, 129)
+            } else {
+                egui::Color32::from_rgb(220, 38, 38)
+            }
         } else if is_active {
             egui::Color32::from_rgb(37, 99, 235)
         } else {
@@ -501,11 +650,16 @@ impl DinSchemaApp {
                     .position(|&mx| pos.x < mx)
                     .unwrap_or(devices_snapshot.len());
                 self.drop_target = Some((rail_idx, insert_idx));
+                self.drop_can_fit = drag_fits_here;
 
                 let bar_x = slot_xs[insert_idx];
                 let bar_top = rail_rect.top() + 6.0;
                 let bar_bot = rail_rect.bottom() - 6.0;
-                let bar_col = egui::Color32::from_rgb(37, 99, 235);
+                let bar_col = if drag_fits_here {
+                    egui::Color32::from_rgb(37, 99, 235)
+                } else {
+                    egui::Color32::from_rgb(220, 38, 38)
+                };
                 painter.line_segment(
                     [egui::pos2(bar_x, bar_top), egui::pos2(bar_x, bar_bot)],
                     egui::Stroke::new(3.5_f32, bar_col),
@@ -721,6 +875,7 @@ impl DinSchemaApp {
                         self.wiring_start = None;
                         self.status_message = "Прокладання проводу скасовано.".to_string();
                     } else {
+                        self.push_undo_snapshot();
                         let wid = self.project.next_wire_id;
                         self.project.next_wire_id += 1;
                         let lane = pick_auto_lane(&self.project.wires, start, tref, geom);
@@ -756,6 +911,7 @@ impl DinSchemaApp {
                 self.selected_wire_id = Some(wid);
                 self.selected_device_id = None;
                 if let Some(axis) = axis_opt {
+                    self.push_undo_snapshot();
                     self.dragging_wire = Some((wid, axis));
                 }
             }
@@ -909,6 +1065,8 @@ impl DinSchemaApp {
                         self.wiring_start = None;
                         self.dragging_wire = None;
                         self.active_row = 0;
+                        self.undo_stack.clear();
+                        self.redo_stack.clear();
                         self.mark_saved_snapshot();
                         self.status_message = format!("Відкрито проєкт: {}", path.display());
                     }
@@ -928,6 +1086,8 @@ impl DinSchemaApp {
         self.wiring_start = None;
         self.dragging_wire = None;
         self.active_row = 0;
+        self.undo_stack.clear();
+        self.redo_stack.clear();
         self.mark_saved_snapshot();
         self.status_message = "Створено новий порожній проєкт.".to_string();
     }
@@ -946,6 +1106,19 @@ impl eframe::App for DinSchemaApp {
         if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::S)) {
             self.action_save();
         }
+        if !ctx.wants_keyboard_input() {
+            if ctx.input(|i| i.modifiers.command && !i.modifiers.shift && i.key_pressed(egui::Key::Z)) {
+                self.action_undo();
+            } else if ctx.input(|i| {
+                i.modifiers.command
+                    && (i.key_pressed(egui::Key::Y)
+                        || (i.modifiers.shift && i.key_pressed(egui::Key::Z)))
+            }) {
+                self.action_redo();
+            } else if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::D)) {
+                self.duplicate_selected();
+            }
+        }
         // Удаление выбранного провода или модуля по клавише Delete (если курсор не в поле ввода текста)
         if !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
             if self.selected_wire_id.is_some() {
@@ -961,13 +1134,16 @@ impl eframe::App for DinSchemaApp {
                 self.status_message = "Прокладання проводу скасовано.".to_string();
             }
             self.dragging_wire = None;
-            if self.dragging_device_id.is_some() {
+            if self.dragging_device_id.is_some() || self.dragging_catalog_item.is_some() {
                 self.dragging_device_id = None;
+                self.dragging_catalog_item = None;
                 self.drop_target = None;
+                self.drop_can_fit = true;
             }
         }
         // Сбрасываем целевую позицию вставки перед перерисовкой реек текущего кадра
         self.drop_target = None;
+        self.drop_can_fit = true;
 
         // 1. ВЕРХНЯЯ ПАНЕЛЬ
         egui::TopBottomPanel::top("top_panel").show(ctx, |ui| {
@@ -990,6 +1166,7 @@ impl eframe::App for DinSchemaApp {
                     });
 
                 if chosen_enc_id != self.project.enclosure_id {
+                    self.push_undo_snapshot();
                     self.project.enclosure_id = chosen_enc_id;
                     let total_rails = self.current_enclosure().total_rails();
                     self.project.resize_rows(total_rails);
@@ -1013,6 +1190,22 @@ impl eframe::App for DinSchemaApp {
                 }
                 if ui.button("Зберегти як…").clicked() {
                     self.action_save_as();
+                }
+
+                ui.separator();
+                if ui
+                    .add_enabled(!self.undo_stack.is_empty(), egui::Button::new("↶"))
+                    .on_hover_text("Скасувати (Ctrl+Z)")
+                    .clicked()
+                {
+                    self.action_undo();
+                }
+                if ui
+                    .add_enabled(!self.redo_stack.is_empty(), egui::Button::new("↷"))
+                    .on_hover_text("Повернути (Ctrl+Y)")
+                    .clicked()
+                {
+                    self.action_redo();
                 }
 
                 ui.separator();
@@ -1139,6 +1332,10 @@ impl eframe::App for DinSchemaApp {
 
                 let query = self.search_query.to_lowercase();
                 let mut to_add: Option<DeviceTemplate> = None;
+                let mut drag_started_tpl: Option<DeviceTemplate> = None;
+                let allow_cat_drag = !self.wiring_mode && self.view_mode == ViewMode::Layout;
+                let any_active_drag =
+                    self.dragging_device_id.is_some() || self.dragging_catalog_item.is_some();
 
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for tpl in &self.catalog {
@@ -1155,14 +1352,17 @@ impl eframe::App for DinSchemaApp {
                             continue;
                         }
 
-                        ui.group(|ui| {
+                        let mut plus_left = f32::MAX;
+                        let card = ui.group(|ui| {
                             ui.horizontal(|ui| {
                                 ui.strong(&tpl.article);
                                 ui.label(format!("• {:.1}М", tpl.width_modules_f32()));
                                 ui.with_layout(
                                     egui::Layout::right_to_left(egui::Align::Center),
                                     |ui| {
-                                        if ui.button("+").clicked() {
+                                        let btn = ui.button("+");
+                                        plus_left = btn.rect.left();
+                                        if btn.clicked() {
                                             to_add = Some(tpl.clone());
                                         }
                                     },
@@ -1170,9 +1370,30 @@ impl eframe::App for DinSchemaApp {
                             });
                             ui.small(format!("{} — {}", tpl.brand, tpl.name));
                         });
+                        if allow_cat_drag {
+                            let mut drag_rect = card.response.rect;
+                            if plus_left < drag_rect.max.x {
+                                drag_rect.max.x = (plus_left - 4.0).max(drag_rect.min.x + 12.0);
+                            }
+                            let drag_resp = ui.interact(
+                                drag_rect,
+                                egui::Id::new(("cat_drag", &tpl.article)),
+                                egui::Sense::drag(),
+                            );
+                            if drag_resp.drag_started() {
+                                drag_started_tpl = Some(tpl.clone());
+                            }
+                            if drag_resp.hovered() && !any_active_drag {
+                                ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                            }
+                        }
                         ui.add_space(2.0);
                     }
                 });
+
+                if let Some(tpl) = drag_started_tpl {
+                    self.dragging_catalog_item = Some(tpl);
+                }
 
                 if let Some(tpl) = to_add {
                     self.place_device_on_row(&tpl, self.active_row);
@@ -1273,6 +1494,13 @@ impl eframe::App for DinSchemaApp {
                     }
                     if ui.button("Праворуч ->").clicked() {
                         self.move_selected_horizontal(1);
+                    }
+                    if ui
+                        .button("Дублювати")
+                        .on_hover_text("Дублювати апарат (Ctrl+D)")
+                        .clicked()
+                    {
+                        self.duplicate_selected();
                     }
                     if ui.button("Видалити").clicked() {
                         self.delete_selected();
@@ -1614,6 +1842,7 @@ impl eframe::App for DinSchemaApp {
                                 self.wiring_start = None;
                             }
                             if !self.project.wires.is_empty() && ui.button("Очистити всі").clicked() {
+                                self.push_undo_snapshot();
                                 self.project.wires.clear();
                                 self.selected_wire_id = None;
                                 self.wiring_start = None;
@@ -1699,25 +1928,42 @@ impl eframe::App for DinSchemaApp {
             });
 
             // Плавающий бейдж перетаскиваемого модуля и завершение переноса при отпускании ЛКМ
-            if let Some(drag_id) = self.dragging_device_id {
+            if self.dragging_device_id.is_some() || self.dragging_catalog_item.is_some() {
                 ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
                 if let Some(pos) = ctx.pointer_interact_pos() {
-                    if let Some((r_i, d_i)) = self.find_device_location(drag_id) {
-                        let dev = &self.project.rows[r_i].devices[d_i];
+                    let base_label = if let Some(drag_id) = self.dragging_device_id {
+                        self.find_device_location(drag_id).map(|(r_i, d_i)| {
+                            let dev = &self.project.rows[r_i].devices[d_i];
+                            format!("{} • {}", dev.designation, dev.article)
+                        })
+                    } else {
+                        self.dragging_catalog_item
+                            .as_ref()
+                            .map(|t| format!("+ {} ({:.1}М)", t.article, t.width_modules_f32()))
+                    };
+
+                    if let Some(mut label) = base_label {
+                        let blocked = self.drop_target.is_some() && !self.drop_can_fit;
+                        if blocked {
+                            label.push_str(" • Немає місця");
+                        }
                         let ghost_painter = ctx.layer_painter(egui::LayerId::new(
                             egui::Order::Tooltip,
                             egui::Id::new("drag_ghost"),
                         ));
-                        let label = format!("{} • {}", dev.designation, dev.article);
                         let badge = egui::Rect::from_min_size(
                             pos + egui::vec2(12.0, -14.0),
-                            egui::vec2((label.len() as f32 * 6.8).clamp(84.0, 190.0), 26.0),
+                            egui::vec2(
+                                (label.chars().count() as f32 * 6.8 + 18.0).clamp(96.0, 260.0),
+                                26.0,
+                            ),
                         );
-                        ghost_painter.rect_filled(
-                            badge,
-                            5.0_f32,
-                            egui::Color32::from_rgba_unmultiplied(30, 64, 175, 225),
-                        );
+                        let bg = if blocked {
+                            egui::Color32::from_rgba_unmultiplied(185, 28, 28, 235)
+                        } else {
+                            egui::Color32::from_rgba_unmultiplied(30, 64, 175, 225)
+                        };
+                        ghost_painter.rect_filled(badge, 5.0_f32, bg);
                         ghost_painter.rect_stroke(
                             badge,
                             5.0_f32,
@@ -1734,11 +1980,17 @@ impl eframe::App for DinSchemaApp {
                 }
 
                 if ctx.input(|i| !i.pointer.primary_down()) {
-                    if let Some((target_rail, insert_idx)) = self.drop_target {
-                        self.move_device_to(drag_id, target_rail, insert_idx);
+                    if let Some(drag_id) = self.dragging_device_id.take() {
+                        if let Some((target_rail, insert_idx)) = self.drop_target {
+                            self.move_device_to(drag_id, target_rail, insert_idx);
+                        }
+                    } else if let Some(tpl) = self.dragging_catalog_item.take() {
+                        if let Some((target_rail, insert_idx)) = self.drop_target {
+                            self.place_device_at(&tpl, target_rail, Some(insert_idx));
+                        }
                     }
-                    self.dragging_device_id = None;
                     self.drop_target = None;
+                    self.drop_can_fit = true;
                 }
             }
         });
