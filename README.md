@@ -34,7 +34,7 @@
 
 1. Клонуй репозиторій:
    ```powershell
-   git clone https://github.com/<ТВОЄ_ІМ'Я>/din-schema.git
+   git clone https://github.com/denykk/din-schema.git
    cd din-schema
    ```
 2. Запусти подвійним кліком `build_exe.bat` (збере `din-schema.exe` без вікна консолі, запише лог у `build.log` та запустить програму) або збери вручну:
