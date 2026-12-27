@@ -61,11 +61,10 @@ impl DinSchemaApp {
         let presets: LabelPresets =
             load_json_optional("data/presets.json").unwrap_or_default();
 
-        // По умолчанию открываем FWB42S, если он есть в каталоге щитов
+        // По умолчанию открываем Volta 2x12М, если он есть в каталоге щитов
         let default_enc = enclosures
             .iter()
-            .find(|e| e.id == "FWB42S")
-            .or_else(|| enclosures.iter().find(|e| e.id == "volta_24"))
+            .find(|e| e.id == "volta_24")
             .unwrap_or(&enclosures[0]);
 
         let project = Project::new(default_enc);
