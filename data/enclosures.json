@@ -1,0 +1,142 @@
+[
+  {
+    "id": "volta_12",
+    "name": "Hager Volta 1x12М (12М)",
+    "series": "Volta",
+    "sections": 1,
+    "rows": 1,
+    "modules_per_row": 12,
+    "strip_height_mm": 35.0,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "volta_24",
+    "name": "Hager Volta 2x12М (24М)",
+    "series": "Volta",
+    "sections": 1,
+    "rows": 2,
+    "modules_per_row": 12,
+    "strip_height_mm": 35.0,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "volta_36",
+    "name": "Hager Volta 3x12М (36М)",
+    "series": "Volta",
+    "sections": 1,
+    "rows": 3,
+    "modules_per_row": 12,
+    "strip_height_mm": 35.0,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "volta_48",
+    "name": "Hager Volta 4x12М (48М)",
+    "series": "Volta",
+    "sections": 1,
+    "rows": 4,
+    "modules_per_row": 12,
+    "strip_height_mm": 35.0,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "golf_24",
+    "name": "Hager Golf 2x12М (24М)",
+    "series": "Golf",
+    "sections": 1,
+    "rows": 2,
+    "modules_per_row": 12,
+    "strip_height_mm": 36.5,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "golf_36",
+    "name": "Hager Golf 3x12М (36М)",
+    "series": "Golf",
+    "sections": 1,
+    "rows": 3,
+    "modules_per_row": 12,
+    "strip_height_mm": 36.5,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "golf_54",
+    "name": "Hager Golf 3x18М (54М)",
+    "series": "Golf",
+    "sections": 1,
+    "rows": 3,
+    "modules_per_row": 18,
+    "strip_height_mm": 36.5,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "golf_72",
+    "name": "Hager Golf 4x18М (72М)",
+    "series": "Golf",
+    "sections": 1,
+    "rows": 4,
+    "modules_per_row": 18,
+    "strip_height_mm": 36.5,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "vector_18",
+    "name": "Hager Vector IP65 1x18М (18М)",
+    "series": "Vector",
+    "sections": 1,
+    "rows": 1,
+    "modules_per_row": 18,
+    "strip_height_mm": 37.0,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "FWB42S",
+    "name": "Hager Univers FWB42S 96М (2 секції x 4x12М, IP44)",
+    "series": "Univers",
+    "sections": 2,
+    "rows": 4,
+    "modules_per_row": 12,
+    "strip_height_mm": 21.0,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "univers_48",
+    "name": "Hager Univers 2x24М (48М)",
+    "series": "Univers",
+    "sections": 1,
+    "rows": 2,
+    "modules_per_row": 24,
+    "strip_height_mm": 21.0,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "VU60UA",
+    "name": "Hager Volta VU60UA 60М (вбудов., 5x12М)",
+    "series": "Volta",
+    "sections": 1,
+    "rows": 5,
+    "modules_per_row": 12,
+    "strip_height_mm": 35.0,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "VH60NC",
+    "name": "Hager Volta VH60NC 60М (гіпсокартон, 5x12М)",
+    "series": "Volta",
+    "sections": 1,
+    "rows": 5,
+    "modules_per_row": 12,
+    "strip_height_mm": 35.0,
+    "half_module_mm": 9.0
+  },
+  {
+    "id": "VA60CN",
+    "name": "Hager Volta VA60CN 60М (навісний, 5x12М)",
+    "series": "Volta",
+    "sections": 1,
+    "rows": 5,
+    "modules_per_row": 12,
+    "strip_height_mm": 35.0,
+    "half_module_mm": 9.0
+  }
+]
