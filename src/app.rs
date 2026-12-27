@@ -147,7 +147,7 @@ impl DinSchemaApp {
                 d.group_no = "гр.2".to_string();
                 d.power_kw = 0.45;
                 d.cos_phi = 0.95;
-                d.phase = "L2".to_string();
+                d.phase = "L1".to_string();
                 d.cable_len_m = 18.0;
             }
         }

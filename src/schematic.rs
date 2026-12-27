@@ -190,8 +190,12 @@ fn build_gost_plan(project: &Project) -> GostPlan {
     let total_p_inst: f32 = outgoing.iter().map(|d| d.power_kw.max(0.0)).sum();
     let demand_k = if outgoing.len() <= 3 { 0.85_f32 } else { 0.75_f32 };
     let total_p_calc = total_p_inst * demand_k;
-    let is_3phase = devices.iter().any(|d| d.is_three_phase())
-        || outgoing.iter().map(|d| d.phase.as_str()).collect::<HashSet<_>>().len() > 1;
+    let is_3phase = if !incomers.is_empty() {
+        incomers.iter().any(|d| d.is_three_phase())
+    } else {
+        devices.iter().any(|d| d.is_three_phase())
+            || outgoing.iter().map(|d| d.phase.as_str()).collect::<HashSet<_>>().len() > 1
+    };
 
     let (cos_sum, cos_cnt) = outgoing
         .iter()
