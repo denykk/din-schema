@@ -2844,6 +2844,211 @@ fn draw_hager_mcb(
     painter.rect_stroke(rect, 3.0_f32, egui::Stroke::new(border_w, border_col));
 }
 
+
+/// Рисует модульные рубильники (выключатели нагрузки) Hager серии SBN (2P / 3P / 4P):
+/// длинная бирюзовая полоса + «:hager» во всю ширину, маркировка SBN + номинал + 400V~,
+/// зеленые индикаторы положения «O» на каждом полюсе, фирменный светлый рычажок SBN
+/// и нижнее прозрачное окошко-клипса под бирку.
+fn draw_hager_switch(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    dev: &PlacedDevice,
+    is_selected: bool,
+) {
+    let w = rect.width();
+    let h = rect.height();
+    let cx = rect.center().x;
+    let cy = rect.center().y;
+    let poles = dev.pole_count().clamp(1, 4);
+    let pole_w = w / poles as f32;
+
+    // 1. Внешний светло-серый корпус Hager (85 мм)
+    painter.rect_filled(rect, 3.0_f32, egui::Color32::from_rgb(236, 240, 244));
+
+    // Пропорция выступающего пластрона: 45 мм из 85 мм (~52.9%)
+    let plastron_h = (h * (45.0 / 85.0)).clamp(h * 0.48, h - 18.0);
+    let plastron = egui::Rect::from_center_size(
+        egui::pos2(cx, cy),
+        egui::vec2(w, plastron_h),
+    );
+
+    // 2. Верхние и нижние клеммы (строго совпадают с wiring.rs)
+    let top_y = rect.top() + (h * 0.105).clamp(6.0, 14.0);
+    let bot_y = rect.bottom() - (h * 0.105).clamp(6.0, 14.0);
+    let screw_r = (pole_w * 0.17).clamp(3.0, 6.0);
+
+    for i in 0..poles {
+        let px = rect.left() + pole_w * (i as f32 + 0.5);
+        draw_terminal_screw(painter, egui::pos2(px, top_y), screw_r);
+        draw_terminal_screw(painter, egui::pos2(px, bot_y), screw_r);
+        if i > 0 {
+            let seam_x = rect.left() + pole_w * i as f32;
+            painter.line_segment(
+                [egui::pos2(seam_x, rect.top() + 1.0), egui::pos2(seam_x, rect.bottom() - 1.0)],
+                egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(198, 208, 220)),
+            );
+        }
+    }
+
+    // 3. Передний пластрон 45 мм
+    painter.rect_filled(plastron, 1.5_f32, egui::Color32::from_rgb(247, 249, 251));
+    painter.rect_stroke(
+        plastron,
+        1.5_f32,
+        egui::Stroke::new(0.9_f32, egui::Color32::from_rgb(154, 166, 180)),
+    );
+    if poles > 1 {
+        for i in 1..poles {
+            let seam_x = rect.left() + pole_w * i as f32;
+            painter.line_segment(
+                [egui::pos2(seam_x, plastron.top()), egui::pos2(seam_x, plastron.bottom())],
+                egui::Stroke::new(0.7_f32, egui::Color32::from_rgb(214, 222, 232)),
+            );
+        }
+    }
+
+    // 4. Длинная бирюзовая полоса во всю ширину + «:hager» справа (как на SBN240)
+    let hager_blue = egui::Color32::from_rgb(0, 146, 206);
+    let logo_y = plastron.top() + plastron_h * 0.085;
+    let logo_txt_w = (pole_w * 0.72).clamp(18.0, 32.0);
+    let bar_h = (plastron_h * 0.055).clamp(2.6, 4.5);
+    let bar_w = (w - logo_txt_w - 6.0).max(8.0);
+    let bar_rect = egui::Rect::from_min_size(
+        egui::pos2(plastron.left() + 2.5, logo_y - bar_h * 0.5),
+        egui::vec2(bar_w, bar_h),
+    );
+    painter.rect_filled(bar_rect, 1.0_f32, hager_blue);
+    painter.text(
+        egui::pos2(plastron.right() - 2.5, logo_y),
+        egui::Align2::RIGHT_CENTER,
+        ":hager",
+        egui::FontId::proportional((pole_w * 0.22).clamp(5.8, 8.8)),
+        hager_blue,
+    );
+
+    // 5. Обозначение (QS1...), артикул (SBN240) и номинал (40A / 63A)
+    let first_cx = rect.left() + pole_w * 0.5;
+    painter.text(
+        egui::pos2(if poles > 1 { cx } else { first_cx }, plastron.top() + plastron_h * 0.21),
+        egui::Align2::CENTER_CENTER,
+        &dev.designation,
+        egui::FontId::proportional((pole_w * 0.25).clamp(6.4, 9.8)),
+        egui::Color32::from_rgb(15, 23, 42),
+    );
+    painter.text(
+        egui::pos2(first_cx, plastron.top() + plastron_h * 0.33),
+        egui::Align2::CENTER_CENTER,
+        &dev.rating,
+        egui::FontId::proportional((pole_w * 0.25).clamp(6.5, 9.5)),
+        egui::Color32::from_rgb(71, 85, 105),
+    );
+    if poles >= 2 {
+        let right_cx = rect.right() - pole_w * 0.5;
+        painter.text(
+            egui::pos2(right_cx, plastron.top() + plastron_h * 0.33),
+            egui::Align2::CENTER_CENTER,
+            "400V~",
+            egui::FontId::proportional((pole_w * 0.18).clamp(5.4, 7.8)),
+            egui::Color32::from_rgb(100, 116, 139),
+        );
+    }
+
+    // 6. Зеленые индикаторы «O» на барабане каждого полюса + светло-серый фирменный рычажок SBN
+    let ind_y = plastron.top() + plastron_h * 0.485;
+    let ind_w = (pole_w * 0.54).clamp(8.0, 18.0);
+    let ind_h = (plastron_h * 0.085).clamp(4.2, 7.5);
+    for i in 0..poles {
+        let px = rect.left() + pole_w * (i as f32 + 0.5);
+        let ind = egui::Rect::from_center_size(egui::pos2(px, ind_y), egui::vec2(ind_w, ind_h));
+        painter.rect_filled(ind, 1.2_f32, egui::Color32::from_rgb(0, 148, 86));
+        painter.rect_stroke(
+            ind,
+            1.2_f32,
+            egui::Stroke::new(0.6_f32, egui::Color32::from_rgb(6, 95, 70)),
+        );
+        painter.text(
+            ind.center(),
+            egui::Align2::CENTER_CENTER,
+            "O",
+            egui::FontId::proportional((ind_h * 0.78).clamp(4.8, 7.2)),
+            egui::Color32::WHITE,
+        );
+    }
+
+    // Светлый фирменный рычажок рубильника SBN во всю ширину
+    let lever_y = plastron.top() + plastron_h * 0.625;
+    let lever_w = (w - 4.5).max(10.0);
+    let lever_h = (plastron_h * 0.165).clamp(7.5, 13.5);
+    let grip = egui::Rect::from_center_size(
+        egui::pos2(cx, lever_y),
+        egui::vec2(lever_w, lever_h),
+    );
+    painter.rect_filled(grip, 2.0_f32, egui::Color32::from_rgb(230, 234, 240));
+    // Светлая верхняя грань рычажка
+    painter.rect_filled(
+        egui::Rect::from_min_size(grip.min, egui::vec2(grip.width(), (grip.height() * 0.38).max(2.0))),
+        1.5_f32,
+        egui::Color32::from_rgb(248, 250, 252),
+    );
+    painter.rect_stroke(
+        grip,
+        2.0_f32,
+        egui::Stroke::new(0.9_f32, egui::Color32::from_rgb(138, 150, 164)),
+    );
+
+    // 7. Прозрачное откидное окошко под бирку внизу пластрона
+    let win_top = plastron.top() + plastron_h * 0.75;
+    let win_bot = plastron.bottom() - 1.8;
+    let label_win = egui::Rect::from_min_max(
+        egui::pos2(plastron.left() + 2.2, win_top),
+        egui::pos2(plastron.right() - 2.2, win_bot),
+    );
+    painter.rect_filled(label_win, 1.8_f32, egui::Color32::from_rgb(228, 237, 245));
+    painter.line_segment(
+        [
+            egui::pos2(label_win.left() + 1.5, label_win.top() + 1.2),
+            egui::pos2(label_win.right() - 1.5, label_win.top() + 1.2),
+        ],
+        egui::Stroke::new(1.1_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 200)),
+    );
+    painter.line_segment(
+        [
+            egui::pos2(label_win.left() + 1.0, label_win.bottom() - 0.8),
+            egui::pos2(label_win.right() - 1.0, label_win.bottom() - 0.8),
+        ],
+        egui::Stroke::new(1.6_f32, egui::Color32::from_rgb(156, 186, 210)),
+    );
+    painter.rect_stroke(
+        label_win,
+        1.8_f32,
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(138, 168, 192)),
+    );
+
+    let caption = if !dev.room.is_empty() {
+        &dev.room
+    } else if !dev.load_label.is_empty() {
+        &dev.load_label
+    } else {
+        &dev.article
+    };
+    painter.text(
+        label_win.center(),
+        egui::Align2::CENTER_CENTER,
+        caption,
+        egui::FontId::proportional((label_win.height() * 0.56).clamp(6.2, 8.8)),
+        egui::Color32::from_rgb(30, 41, 59),
+    );
+
+    // Внешняя рамка и подсветка выделения
+    let border_col = if is_selected {
+        egui::Color32::from_rgb(37, 99, 235)
+    } else {
+        egui::Color32::from_rgb(100, 116, 139)
+    };
+    let border_w = if is_selected { 2.4_f32 } else { 1.0_f32 };
+    painter.rect_stroke(rect, 3.0_f32, egui::Stroke::new(border_w, border_col));
+}
+
 pub fn draw_device_front(
     painter: &egui::Painter,
     rect: egui::Rect,
@@ -2901,6 +3106,10 @@ pub fn draw_device_front(
     }
     if dev.brand.eq_ignore_ascii_case("Hager") && dev.category == DeviceCategory::Breaker {
         draw_hager_mcb(painter, rect, dev, is_selected);
+        return;
+    }
+    if dev.brand.eq_ignore_ascii_case("Hager") && dev.category == DeviceCategory::Switch {
+        draw_hager_switch(painter, rect, dev, is_selected);
         return;
     }
     let w = rect.width();
