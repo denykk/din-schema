@@ -137,16 +137,32 @@ pub fn export_bom_csv(
 ) -> Result<(), String> {
     let mut counts: BTreeMap<(String, String, String, u16), usize> = BTreeMap::new();
 
-    for row in &project.rows {
-        for dev in &row.devices {
-            let key = (
-                dev.brand.clone(),
-                dev.article.clone(),
-                dev.name.clone(),
-                dev.width_half_modules,
-            );
-            *counts.entry(key).or_insert(0) += 1;
-        }
+    for dev in project
+        .rows
+        .iter()
+        .flat_map(|r| r.devices.iter())
+        .chain(project.top_terminals.iter())
+        .chain(project.bottom_terminals.iter())
+    {
+        let key = (
+            dev.brand.clone(),
+            dev.article.clone(),
+            dev.name.clone(),
+            dev.width_half_modules,
+        );
+        *counts.entry(key).or_insert(0) += 1;
+    }
+
+    let holder_qty = (!project.top_terminals.is_empty()) as usize
+        + (!project.bottom_terminals.is_empty()) as usize;
+    if holder_qty > 0 {
+        let key = (
+            "Hager".to_string(),
+            "VZ463".to_string(),
+            "Утримувач клем QuickConnect PE/N (планка)".to_string(),
+            0_u16,
+        );
+        *counts.entry(key).or_insert(0) += holder_qty;
     }
 
     let mut csv = String::from("\u{FEFF}Виробник;Артикул;Найменування;Модулі (18мм);Кількість\n");

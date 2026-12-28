@@ -572,3 +572,63 @@ pub fn pick_auto_lane(
     }
     0
 }
+
+/// Регистрирует точки подключения проводов для клеммника Hager QuickConnect на верхней/нижней планке.
+pub fn collect_terminal_bar_terminals(
+    dev: &PlacedDevice,
+    rect: egui::Rect,
+    virtual_rail_idx: usize,
+    is_top_bar: bool,
+    geom: &mut WiringGeometry,
+) {
+    let art = dev.article.to_uppercase();
+    let (kind, count): (&str, usize) = {
+        let k = if art.ends_with('E') {
+            "PE"
+        } else if art.ends_with('P') {
+            "L"
+        } else {
+            "N"
+        };
+        let n = if art.contains("06") {
+            2
+        } else if art.contains("10") {
+            3
+        } else if art.contains("14") {
+            4
+        } else if art.contains("18") {
+            5
+        } else if art.contains("22") {
+            6
+        } else {
+            3
+        };
+        (k, n)
+    };
+
+    let side = if is_top_bar {
+        TerminalSide::Bottom
+    } else {
+        TerminalSide::Top
+    };
+    let y = if is_top_bar {
+        rect.bottom() - 4.0
+    } else {
+        rect.top() + 4.0
+    };
+
+    geom.device_rail.insert(dev.id, virtual_rail_idx);
+    for idx in 0..count {
+        let x = rect.left() + rect.width() * ((idx as f32 + 0.5) / count as f32);
+        let tref = TerminalRef {
+            device_id: dev.id,
+            side,
+            index: idx,
+        };
+        geom.terminals.insert(tref, egui::pos2(x, y));
+        geom.terminal_labels.insert(
+            tref,
+            format!("{} ({}) • {} #{}", dev.designation, dev.article, kind, idx + 1),
+        );
+    }
+}

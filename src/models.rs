@@ -71,6 +71,14 @@ impl DeviceTemplate {
         self.width_mm.unwrap_or(self.width_half_modules as f32 * 9.0)
     }
 
+    /// Клеммники Hager QuickConnect (KN..N / KN..E / KN..P) устанавливаются на отдельную клеммную планку VZ463.
+    pub fn is_terminal_bar_device(&self) -> bool {
+        let art = self.article.to_uppercase();
+        art.starts_with("KN")
+            && art.len() >= 4
+            && (art.ends_with('N') || art.ends_with('E') || art.ends_with('P'))
+    }
+
     pub fn width_modules_f32(&self) -> f32 {
         self.physical_width_mm() / 18.0
     }
@@ -407,6 +415,12 @@ pub struct Project {
     pub wires: Vec<WireConnection>,
     #[serde(default = "default_next_wire_id")]
     pub next_wire_id: u64,
+    /// Верхня клемна планка N/PE/L (типу Hager VZ463).
+    #[serde(default)]
+    pub top_terminals: Vec<PlacedDevice>,
+    /// Нижня клемна планка N/PE/L (типу Hager VZ463).
+    #[serde(default)]
+    pub bottom_terminals: Vec<PlacedDevice>,
 }
 
 impl Project {
@@ -418,6 +432,8 @@ impl Project {
             next_device_id: 1,
             wires: Vec::new(),
             next_wire_id: 1,
+            top_terminals: Vec::new(),
+            bottom_terminals: Vec::new(),
         }
     }
 
@@ -430,6 +446,8 @@ impl Project {
             .rows
             .iter()
             .flat_map(|r| r.devices.iter())
+            .chain(self.top_terminals.iter())
+            .chain(self.bottom_terminals.iter())
             .filter(|d| d.designation.starts_with(prefix))
             .count();
         format!("{}{}", prefix, count + 1)

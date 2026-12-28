@@ -3520,3 +3520,166 @@ pub fn draw_device_front(
     };
     painter.rect_stroke(rect, 3.0_f32, border);
 }
+
+/// Реалистичная фронтальная отрисовка клеммника Hager QuickConnect (как в реальном щите Hager Volta):
+/// - Верхние ~60%: цветной полиамид (PE зелёный / L коричневый / N синий) с винтами 16мм² и белыми окошками;
+/// - Нижние ~40%: ребристая гребёнка пружинных слотов 4мм² (жёлтая для PE, белая для N и L).
+pub fn draw_hager_quickconnect(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    dev: &PlacedDevice,
+    is_selected: bool,
+    is_top_bar: bool,
+) {
+    let art = dev.article.to_uppercase();
+    let (body_col, dark_col, teeth_bg, teeth_rib) = if art.ends_with('E') {
+        (
+            egui::Color32::from_rgb(56, 158, 72),   // Hager PE Green
+            egui::Color32::from_rgb(28, 102, 42),
+            egui::Color32::from_rgb(232, 212, 62),  // PE Yellow QuickConnect comb (как на реальном щите!)
+            egui::Color32::from_rgb(186, 166, 36),
+        )
+    } else if art.ends_with('P') {
+        (
+            egui::Color32::from_rgb(148, 96, 56),   // Hager Phase Brown RAL 8014
+            egui::Color32::from_rgb(98, 60, 32),
+            egui::Color32::from_rgb(238, 240, 244), // White comb
+            egui::Color32::from_rgb(186, 194, 204),
+        )
+    } else {
+        (
+            egui::Color32::from_rgb(24, 126, 196),  // Hager N Blue RAL 5002
+            egui::Color32::from_rgb(14, 82, 134),
+            egui::Color32::from_rgb(238, 240, 244), // White comb
+            egui::Color32::from_rgb(186, 194, 204),
+        )
+    };
+
+    let (big_holes, small_slots): (usize, usize) = if art.contains("06") {
+        (1, 5)
+    } else if art.contains("10") {
+        (2, 8)
+    } else if art.contains("14") {
+        (3, 11)
+    } else if art.contains("18") {
+        (4, 14)
+    } else if art.contains("22") {
+        (5, 17)
+    } else {
+        (2, 8)
+    };
+
+    let h = rect.height();
+    let body_h = h * 0.62;
+    let (body_rect, comb_rect) = if is_top_bar {
+        (
+            egui::Rect::from_min_max(rect.min, egui::pos2(rect.max.x, rect.top() + body_h)),
+            egui::Rect::from_min_max(
+                egui::pos2(rect.left() + 1.5, rect.top() + body_h - 1.0),
+                egui::pos2(rect.right() - 1.5, rect.bottom()),
+            ),
+        )
+    } else {
+        (
+            egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - body_h), rect.max),
+            egui::Rect::from_min_max(
+                egui::pos2(rect.left() + 1.5, rect.top()),
+                egui::pos2(rect.right() - 1.5, rect.bottom() - body_h + 1.0),
+            ),
+        )
+    };
+
+    // 1. Цветной корпус блока
+    painter.rect_filled(body_rect, 2.0_f32, body_col);
+    painter.rect_stroke(body_rect, 2.0_f32, egui::Stroke::new(0.9_f32, dark_col));
+
+    // Лёгкий верхний рельеф / вырез клипсы (как у реальных KN)
+    let notch_y = if is_top_bar { body_rect.top() + 2.5 } else { body_rect.bottom() - 2.5 };
+    painter.line_segment(
+        [egui::pos2(body_rect.left() + 3.0, notch_y), egui::pos2(body_rect.right() - 3.0, notch_y)],
+        egui::Stroke::new(0.8_f32, dark_col),
+    );
+
+    // 2. Углублённые винты 16мм² (стальной крест) + маленькие белые контрольные окошки
+    let screw_r = (body_rect.height() * 0.21).clamp(2.4, 4.4);
+    let screw_y = if is_top_bar {
+        body_rect.top() + body_rect.height() * 0.44
+    } else {
+        body_rect.bottom() - body_rect.height() * 0.44
+    };
+    let win_y = if is_top_bar {
+        body_rect.bottom() - 4.2
+    } else {
+        body_rect.top() + 4.2
+    };
+
+    for i in 0..big_holes {
+        let sx = body_rect.left() + body_rect.width() * ((i as f32 + 0.5) / big_holes as f32);
+        // Тёмный колодец винта
+        painter.circle_filled(egui::pos2(sx, screw_y), screw_r + 1.4, dark_col);
+        // Стальная головка винта
+        painter.circle_filled(
+            egui::pos2(sx, screw_y),
+            screw_r,
+            egui::Color32::from_rgb(203, 213, 225),
+        );
+        // Крестовой шлиц
+        let d = screw_r * 0.58;
+        let slot_stroke = egui::Stroke::new(0.85_f32, egui::Color32::from_rgb(71, 85, 105));
+        painter.line_segment([egui::pos2(sx - d, screw_y), egui::pos2(sx + d, screw_y)], slot_stroke);
+        painter.line_segment([egui::pos2(sx, screw_y - d), egui::pos2(sx, screw_y + d)], slot_stroke);
+
+        // Маленький белый прямоугольник под винтом (контрольное окно QuickConnect)
+        let win_r = egui::Rect::from_center_size(egui::pos2(sx, win_y), egui::vec2(3.6, 2.4));
+        painter.rect_filled(win_r, 0.4_f32, egui::Color32::from_rgb(241, 245, 249));
+    }
+
+    // Компактная подпись (XN1 / XPE1 / XL1) мелким белым текстом в углу корпуса (не перекрывая винты)
+    painter.text(
+        egui::pos2(
+            body_rect.left() + 3.0,
+            if is_top_bar { body_rect.bottom() - 4.5 } else { body_rect.top() + 4.5 },
+        ),
+        egui::Align2::LEFT_CENTER,
+        &dev.designation,
+        egui::FontId::proportional(7.5),
+        egui::Color32::from_rgba_unmultiplied(255, 255, 255, 220),
+    );
+
+    // 3. Ребристая гребёнка QuickConnect 4мм² (жёлтая у PE, белая у N и L)
+    painter.rect_filled(comb_rect, 1.5_f32, teeth_bg);
+    painter.rect_stroke(comb_rect, 1.5_f32, egui::Stroke::new(0.8_f32, teeth_rib));
+
+    let slot_w = comb_rect.width() / small_slots as f32;
+    for i in 0..small_slots {
+        let x0 = comb_rect.left() + i as f32 * slot_w;
+        // Вертикальное ребро между слотами
+        if i > 0 {
+            painter.line_segment(
+                [egui::pos2(x0, comb_rect.top() + 1.0), egui::pos2(x0, comb_rect.bottom() - 1.0)],
+                egui::Stroke::new(0.8_f32, teeth_rib),
+            );
+        }
+        // Тёмное отверстие для жилы 4мм²
+        let hole_w = (slot_w - 2.2).clamp(1.2, 4.5);
+        let hole_h = (comb_rect.height() * 0.46).clamp(3.0, 7.5);
+        let hole_r = egui::Rect::from_center_size(
+            egui::pos2(x0 + slot_w * 0.5, comb_rect.center().y),
+            egui::vec2(hole_w, hole_h),
+        );
+        painter.rect_filled(
+            hole_r,
+            0.5_f32,
+            egui::Color32::from_rgba_unmultiplied(71, 85, 105, 115),
+        );
+    }
+
+    // 4. Рамка выделения
+    if is_selected {
+        painter.rect_stroke(
+            rect.expand(1.5),
+            2.5_f32,
+            egui::Stroke::new(2.2_f32, egui::Color32::from_rgb(37, 99, 235)),
+        );
+    }
+}
