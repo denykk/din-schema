@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use eframe::egui;
 
-use crate::models::{PlacedDevice, TerminalRef, TerminalSide, WireColor, WireConnection};
+use crate::models::{BusbarPoles, PlacedDevice, TerminalRef, TerminalSide, WireColor, WireConnection};
 
 /// Какой именно участок провода пользователь перетаскивает мышкой.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -631,4 +631,204 @@ pub fn collect_terminal_bar_terminals(
             format!("{} ({}) • {} #{}", dev.designation, dev.article, kind, idx + 1),
         );
     }
+}
+
+/// Возвращает экранный прямоугольник изолированного корпуса фазной шины-гребенки Hager KDN.
+pub fn comb_busbar_rect(
+    rail_rect: egui::Rect,
+    side: TerminalSide,
+    poles: BusbarPoles,
+    start_mm: f32,
+    length_mm: f32,
+    px_per_mm: f32,
+) -> egui::Rect {
+    let x0 = rail_rect.left() + 8.0 + start_mm * px_per_mm;
+    let w = (length_mm * px_per_mm).max(14.0 * px_per_mm);
+    let bar_h = match poles {
+        BusbarPoles::P1 => 8.0 * px_per_mm,
+        BusbarPoles::P2 => 9.8 * px_per_mm,
+        BusbarPoles::P3 => 11.2 * px_per_mm,
+    }
+    .clamp(11.0, 26.0);
+
+    let y_top = match side {
+        TerminalSide::Bottom => (rail_rect.center().y + 43.2 * px_per_mm).min(rail_rect.bottom() - bar_h - 1.5),
+        TerminalSide::Top => (rail_rect.center().y - 43.2 * px_per_mm - bar_h).max(rail_rect.top() + 1.5),
+    };
+    egui::Rect::from_min_size(egui::pos2(x0, y_top), egui::vec2(w, bar_h))
+}
+
+/// Рисует реалистичную фазную шину-гребенку с медными вилками и белым корпусом Hager KDN (1P / 2P / 3P).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_comb_busbar(
+    painter: &egui::Painter,
+    rail_rect: egui::Rect,
+    side: TerminalSide,
+    poles: BusbarPoles,
+    start_mm: f32,
+    length_mm: f32,
+    px_per_mm: f32,
+    selected: bool,
+    hovered: bool,
+    preview: bool,
+) -> egui::Rect {
+    let bar_rect = comb_busbar_rect(rail_rect, side, poles, start_mm, length_mm, px_per_mm);
+    let alpha = if preview { 185u8 } else { 255u8 };
+
+    let copper_fill = egui::Color32::from_rgba_unmultiplied(198, 118, 72, alpha);
+    let copper_hi = egui::Color32::from_rgba_unmultiplied(232, 164, 118, alpha);
+    let copper_dark = egui::Color32::from_rgba_unmultiplied(136, 72, 36, alpha);
+    let copper_back = egui::Color32::from_rgba_unmultiplied(164, 92, 52, alpha);
+
+    // 1. Медные вилки (шаг 18 мм) — входят в нижние (или верхние) клеммы автоматов
+    let pitch_px = 18.0 * px_per_mm;
+    let fork_w = (7.2 * px_per_mm).clamp(7.0, 18.0);
+    let fork_h = (6.8 * px_per_mm).clamp(7.0, 18.0);
+    let prong_w = (fork_w * 0.28).max(1.8);
+    let n_teeth = ((length_mm / 18.0).round() as usize).max(1);
+    let actual_step = if n_teeth > 1 {
+        (bar_rect.width() - pitch_px).max(0.0) / (n_teeth - 1) as f32
+    } else {
+        0.0
+    };
+
+    for i in 0..n_teeth {
+        let fx = if n_teeth == 1 {
+            bar_rect.center().x
+        } else {
+            bar_rect.left() + pitch_px * 0.5 + i as f32 * actual_step
+        };
+
+        // Для 2P/3P показываем лёгкий объёмный второй ряд медных шин в глубине
+        let layers = poles.pole_count();
+        if layers >= 2 {
+            let back_dx = 1.6_f32;
+            let back_rect = match side {
+                TerminalSide::Bottom => egui::Rect::from_min_max(
+                    egui::pos2(fx - fork_w * 0.45 + back_dx, bar_rect.top() - fork_h * 0.88),
+                    egui::pos2(fx + fork_w * 0.45 + back_dx, bar_rect.top() + 1.0),
+                ),
+                TerminalSide::Top => egui::Rect::from_min_max(
+                    egui::pos2(fx - fork_w * 0.45 + back_dx, bar_rect.bottom() - 1.0),
+                    egui::pos2(fx + fork_w * 0.45 + back_dx, bar_rect.bottom() + fork_h * 0.88),
+                ),
+            };
+            painter.rect_filled(back_rect, 1.5_f32, copper_back);
+        }
+
+        // Основание вилки + два рожка (U-образная форма Hager KDN)
+        match side {
+            TerminalSide::Bottom => {
+                let y_base_top = bar_rect.top() - fork_h * 0.38;
+                let y_tip = bar_rect.top() - fork_h;
+                let base = egui::Rect::from_min_max(
+                    egui::pos2(fx - fork_w * 0.5, y_base_top),
+                    egui::pos2(fx + fork_w * 0.5, bar_rect.top() + 1.5),
+                );
+                let left_prong = egui::Rect::from_min_max(
+                    egui::pos2(fx - fork_w * 0.5, y_tip),
+                    egui::pos2(fx - fork_w * 0.5 + prong_w, y_base_top + 1.0),
+                );
+                let right_prong = egui::Rect::from_min_max(
+                    egui::pos2(fx + fork_w * 0.5 - prong_w, y_tip),
+                    egui::pos2(fx + fork_w * 0.5, y_base_top + 1.0),
+                );
+                painter.rect_filled(base, 1.0_f32, copper_fill);
+                painter.rect_filled(left_prong, 1.2_f32, copper_fill);
+                painter.rect_filled(right_prong, 1.2_f32, copper_fill);
+                painter.line_segment(
+                    [egui::pos2(fx - fork_w * 0.4, y_base_top + 1.0), egui::pos2(fx + fork_w * 0.4, y_base_top + 1.0)],
+                    egui::Stroke::new(1.0_f32, copper_hi),
+                );
+                painter.rect_stroke(left_prong, 1.2_f32, egui::Stroke::new(0.7_f32, copper_dark));
+                painter.rect_stroke(right_prong, 1.2_f32, egui::Stroke::new(0.7_f32, copper_dark));
+            }
+            TerminalSide::Top => {
+                let y_base_bot = bar_rect.bottom() + fork_h * 0.38;
+                let y_tip = bar_rect.bottom() + fork_h;
+                let base = egui::Rect::from_min_max(
+                    egui::pos2(fx - fork_w * 0.5, bar_rect.bottom() - 1.5),
+                    egui::pos2(fx + fork_w * 0.5, y_base_bot),
+                );
+                let left_prong = egui::Rect::from_min_max(
+                    egui::pos2(fx - fork_w * 0.5, y_base_bot - 1.0),
+                    egui::pos2(fx - fork_w * 0.5 + prong_w, y_tip),
+                );
+                let right_prong = egui::Rect::from_min_max(
+                    egui::pos2(fx + fork_w * 0.5 - prong_w, y_base_bot - 1.0),
+                    egui::pos2(fx + fork_w * 0.5, y_tip),
+                );
+                painter.rect_filled(base, 1.0_f32, copper_fill);
+                painter.rect_filled(left_prong, 1.2_f32, copper_fill);
+                painter.rect_filled(right_prong, 1.2_f32, copper_fill);
+                painter.line_segment(
+                    [egui::pos2(fx - fork_w * 0.4, y_base_bot - 1.0), egui::pos2(fx + fork_w * 0.4, y_base_bot - 1.0)],
+                    egui::Stroke::new(1.0_f32, copper_hi),
+                );
+                painter.rect_stroke(left_prong, 1.2_f32, egui::Stroke::new(0.7_f32, copper_dark));
+                painter.rect_stroke(right_prong, 1.2_f32, egui::Stroke::new(0.7_f32, copper_dark));
+            }
+        }
+    }
+
+    // 2. Белый изолированный ПВХ-корпус шины Hager KDN
+    let body_fill = egui::Color32::from_rgba_unmultiplied(245, 247, 250, alpha);
+    let groove_col = egui::Color32::from_rgba_unmultiplied(208, 215, 224, alpha);
+    let cap_col = egui::Color32::from_rgba_unmultiplied(186, 194, 204, alpha);
+    let border_col = if selected {
+        egui::Color32::from_rgb(37, 99, 235)
+    } else if hovered || preview {
+        egui::Color32::from_rgb(59, 130, 246)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(120, 132, 148, alpha)
+    };
+    let border_w = if selected { 2.0_f32 } else if hovered || preview { 1.5_f32 } else { 1.0_f32 };
+
+    painter.rect_filled(bar_rect, 2.0_f32, body_fill);
+
+    // Торцевые серые заглушки с каналами (1 / 2 / 3 медных канала по полюсности)
+    let cap_w = (3.0 * px_per_mm).clamp(3.0, 6.5);
+    let left_cap = egui::Rect::from_min_max(bar_rect.min, egui::pos2(bar_rect.left() + cap_w, bar_rect.bottom()));
+    let right_cap = egui::Rect::from_min_max(egui::pos2(bar_rect.right() - cap_w, bar_rect.top()), bar_rect.max);
+    painter.rect_filled(left_cap, 1.0_f32, cap_col);
+    painter.rect_filled(right_cap, 1.0_f32, cap_col);
+
+    let pcount = poles.pole_count() as usize;
+    for k in 0..pcount {
+        let frac = (k as f32 + 1.0) / (pcount as f32 + 1.0);
+        let cy = bar_rect.top() + bar_rect.height() * frac;
+        painter.circle_filled(egui::pos2(left_cap.center().x, cy), 1.1_f32, copper_dark);
+        painter.circle_filled(egui::pos2(right_cap.center().x, cy), 1.1_f32, copper_dark);
+    }
+
+    // Продольная формованная канавка корпуса
+    let groove_y = bar_rect.bottom() - bar_rect.height() * 0.24;
+    painter.line_segment(
+        [egui::pos2(bar_rect.left() + cap_w, groove_y), egui::pos2(bar_rect.right() - cap_w, groove_y)],
+        egui::Stroke::new(0.9_f32, groove_col),
+    );
+    painter.rect_stroke(bar_rect, 2.0_f32, egui::Stroke::new(border_w, border_col));
+
+    // 3. Фирменная маркировка Hager KDN на белой грани
+    let txt_col = egui::Color32::from_rgba_unmultiplied(51, 65, 85, alpha);
+    let avail_w = (bar_rect.width() - cap_w * 2.0 - 6.0).max(0.0);
+    let label = if avail_w >= 145.0 {
+        poles.marking().to_string()
+    } else if avail_w >= 72.0 {
+        format!(":hager {} ({}P)", poles.article(), poles.pole_count())
+    } else if avail_w >= 34.0 {
+        poles.article().to_string()
+    } else {
+        format!("{}P", poles.pole_count())
+    };
+    let font_sz = (bar_rect.height() * 0.46).clamp(6.8, 10.5);
+    painter.text(
+        egui::pos2(bar_rect.center().x, bar_rect.center().y - bar_rect.height() * 0.06),
+        egui::Align2::CENTER_CENTER,
+        label,
+        egui::FontId::proportional(font_sz),
+        txt_col,
+    );
+
+    bar_rect
 }

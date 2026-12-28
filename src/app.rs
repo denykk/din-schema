@@ -8,12 +8,13 @@ use crate::export::{export_bom_csv, export_labels_svg};
 use crate::print_export::export_printable_project_html;
 use crate::schematic::{draw_schematic_view, export_schematic_svg};
 use crate::models::{
-    DeviceCategory, DeviceTemplate, EnclosurePreset, LabelPresets, PlacedDevice, Project,
-    TerminalRef, WireColor, WireConnection,
+    BusbarPoles, CombBusbar, DeviceCategory, DeviceTemplate, EnclosurePreset, LabelPresets,
+    PlacedDevice, Project, TerminalRef, TerminalSide, WireColor, WireConnection,
 };
 use crate::wiring::{
-    collect_device_terminals, collect_terminal_bar_terminals, draw_wire_polyline, hit_test_wire_polyline, pick_auto_lane,
-    route_preview_points, route_wire_points, wire_color32, WireDragAxis, WiringGeometry,
+    collect_device_terminals, collect_terminal_bar_terminals, comb_busbar_rect, draw_comb_busbar,
+    draw_wire_polyline, hit_test_wire_polyline, pick_auto_lane, route_preview_points,
+    route_wire_points, wire_color32, WireDragAxis, WiringGeometry,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,8 +71,10 @@ pub struct DinSchemaApp {
     wiring_mode: bool,
     show_wires: bool,
     active_wire_color: WireColor,
+    active_busbar_poles: Option<BusbarPoles>,
     wiring_start: Option<TerminalRef>,
     selected_wire_id: Option<u64>,
+    selected_busbar_id: Option<u64>,
     dragging_wire: Option<(u64, WireDragAxis)>,
     current_file_path: Option<PathBuf>,
     saved_snapshot: String,
@@ -118,8 +121,10 @@ impl DinSchemaApp {
             wiring_mode: false,
             show_wires: true,
             active_wire_color: WireColor::L1,
+            active_busbar_poles: None,
             wiring_start: None,
             selected_wire_id: None,
+            selected_busbar_id: None,
             dragging_wire: None,
             current_file_path: None,
             saved_snapshot: String::new(),
@@ -222,6 +227,11 @@ impl DinSchemaApp {
                     self.selected_wire_id = None;
                 }
             }
+            if let Some(bid) = self.selected_busbar_id {
+                if !self.project.busbars.iter().any(|b| b.id == bid) {
+                    self.selected_busbar_id = None;
+                }
+            }
             self.wiring_start = None;
             self.dragging_wire = None;
             self.dragging_device_id = None;
@@ -242,6 +252,11 @@ impl DinSchemaApp {
             if let Some(wid) = self.selected_wire_id {
                 if !self.project.wires.iter().any(|w| w.id == wid) {
                     self.selected_wire_id = None;
+                }
+            }
+            if let Some(bid) = self.selected_busbar_id {
+                if !self.project.busbars.iter().any(|b| b.id == bid) {
+                    self.selected_busbar_id = None;
                 }
             }
             self.wiring_start = None;
@@ -708,6 +723,16 @@ impl DinSchemaApp {
         }
     }
 
+    fn delete_selected_busbar(&mut self) {
+        let Some(bid) = self.selected_busbar_id else {
+            return;
+        };
+        self.push_undo_snapshot();
+        self.project.busbars.retain(|b| b.id != bid);
+        self.selected_busbar_id = None;
+        self.status_message = "Фазну шину видалено.".to_string();
+    }
+
     fn describe_terminal(&self, t: TerminalRef) -> String {
         let des = self
             .project
@@ -847,6 +872,7 @@ impl DinSchemaApp {
                 if dev_resp.clicked() {
                     self.selected_device_id = Some(dev.id);
                     self.selected_wire_id = None;
+                    self.selected_busbar_id = None;
                     self.active_row = rail_idx;
                 }
                 if dev_resp.drag_started() {
@@ -1191,6 +1217,33 @@ impl DinSchemaApp {
             }
         }
 
+        // 0. Отрисовка установленных фазных шин-гребёнок Hager KDN (1P / 2P / 3P)
+        let busbars_snapshot = self.project.busbars.clone();
+        let mut hovered_busbar: Option<u64> = None;
+        for b in &busbars_snapshot {
+            if let Some(&rail_rect) = geom.rail_rects.get(&b.rail_idx) {
+                let rect = comb_busbar_rect(rail_rect, b.side, b.poles, b.start_mm, b.length_mm, px_per_mm);
+                let is_hov = self.dragging_wire.is_none()
+                    && pointer_pos.map(|mp| rect.expand(2.0).contains(mp)).unwrap_or(false);
+                if is_hov {
+                    hovered_busbar = Some(b.id);
+                }
+                let is_sel = self.selected_busbar_id == Some(b.id);
+                draw_comb_busbar(
+                    painter,
+                    rail_rect,
+                    b.side,
+                    b.poles,
+                    b.start_mm,
+                    b.length_mm,
+                    px_per_mm,
+                    is_sel,
+                    is_hov,
+                    false,
+                );
+            }
+        }
+
         // 1. Отрисовка всех сохраненных проводов + определение наведения на сегмент
         let wires_snapshot = self.project.wires.clone();
         let mut hovered_wire: Option<(u64, Option<WireDragAxis>)> = None;
@@ -1244,15 +1297,39 @@ impl DinSchemaApp {
         if self.wiring_mode {
             if let (Some(start_ref), Some(mp)) = (self.wiring_start, pointer_pos) {
                 if let Some(&p1) = geom.terminals.get(&start_ref) {
-                    let preview_pts = route_preview_points(p1, start_ref, mp, geom);
-                    draw_wire_polyline(
-                        painter,
-                        &preview_pts,
-                        self.active_wire_color,
-                        false,
-                        true,
-                        Some(self.active_wire_color.short_label()),
-                    );
+                    if let Some(poles) = self.active_busbar_poles {
+                        if let Some(&ridx) = geom.device_rail.get(&start_ref.device_id) {
+                            if let Some(&rail_rect) = geom.rail_rects.get(&ridx) {
+                                let origin_x = rail_rect.left() + 8.0;
+                                let min_x = p1.x.min(mp.x);
+                                let max_x = p1.x.max(mp.x);
+                                let start_mm = ((min_x - origin_x) / px_per_mm - 9.0).max(0.0);
+                                let end_mm = ((max_x - origin_x) / px_per_mm + 9.0).max(start_mm + 18.0);
+                                draw_comb_busbar(
+                                    painter,
+                                    rail_rect,
+                                    start_ref.side,
+                                    poles,
+                                    start_mm,
+                                    (end_mm - start_mm).max(18.0),
+                                    px_per_mm,
+                                    false,
+                                    true,
+                                    true,
+                                );
+                            }
+                        }
+                    } else {
+                        let preview_pts = route_preview_points(p1, start_ref, mp, geom);
+                        draw_wire_polyline(
+                            painter,
+                            &preview_pts,
+                            self.active_wire_color,
+                            false,
+                            true,
+                            Some(self.active_wire_color.short_label()),
+                        );
+                    }
                 }
             }
 
@@ -1331,46 +1408,117 @@ impl DinSchemaApp {
             }
         }
 
-        // 3. Обработка клика по клемме (создание провода) или нажатия на провод (выбор + перетаскивание)
+        // 3. Обработка клика по клемме (создание провода или фазной шины) или выбора шины/провода
         if let Some(tref) = clicked_terminal {
-            match self.wiring_start {
-                None => {
-                    self.wiring_start = Some(tref);
-                    self.selected_wire_id = None;
-                    self.status_message = format!(
-                        "Початок проводу: {}. Клікни другу клему (Esc — скасувати).",
-                        self.describe_terminal(tref)
-                    );
+            if let Some(poles) = self.active_busbar_poles {
+                match self.wiring_start {
+                    None => {
+                        let ridx = geom.device_rail.get(&tref.device_id).copied();
+                        if ridx.map(|r| r >= 1000).unwrap_or(true) {
+                            self.status_message = "Фазна шина-гребінка встановлюється на клеми апаратів DIN-рейки.".to_string();
+                        } else {
+                            self.wiring_start = Some(tref);
+                            self.selected_wire_id = None;
+                            self.selected_busbar_id = None;
+                            self.status_message = format!(
+                                "Шина {}: початок {}. Клікни останню клему на тій же рейці (Esc — скасувати).",
+                                poles.short_label(),
+                                self.describe_terminal(tref)
+                            );
+                        }
+                    }
+                    Some(start) => {
+                        if start == tref {
+                            self.wiring_start = None;
+                            self.status_message = "Встановлення шини скасовано.".to_string();
+                        } else {
+                            let r1 = geom.device_rail.get(&start.device_id).copied();
+                            let r2 = geom.device_rail.get(&tref.device_id).copied();
+                            if r1 != r2 || r1.map(|r| r >= 1000).unwrap_or(true) {
+                                self.status_message = "Обидві клеми шини мають бути на одній DIN-рейці.".to_string();
+                            } else if start.side != tref.side {
+                                self.status_message = "Обидві клеми шини мають бути з одного боку (обидві знизу або обидві зверху).".to_string();
+                            } else if let (Some(rail_idx), Some(&p1), Some(&p2)) = (
+                                r1,
+                                geom.terminals.get(&start),
+                                geom.terminals.get(&tref),
+                            ) {
+                                if let Some(&rail_rect) = geom.rail_rects.get(&rail_idx) {
+                                    let origin_x = rail_rect.left() + 8.0;
+                                    let min_x = p1.x.min(p2.x);
+                                    let max_x = p1.x.max(p2.x);
+                                    let start_mm = (((min_x - origin_x) / px_per_mm - 9.0).max(0.0) * 2.0).round() / 2.0;
+                                    let end_mm = (((max_x - origin_x) / px_per_mm + 9.0).max(start_mm + 18.0) * 2.0).round() / 2.0;
+                                    let length_mm = (end_mm - start_mm).max(18.0);
+                                    self.push_undo_snapshot();
+                                    let bid = self.project.next_busbar_id;
+                                    self.project.next_busbar_id += 1;
+                                    self.project.busbars.push(CombBusbar {
+                                        id: bid,
+                                        rail_idx,
+                                        side: start.side,
+                                        poles,
+                                        start_mm,
+                                        length_mm,
+                                        note: String::new(),
+                                    });
+                                    self.selected_busbar_id = Some(bid);
+                                    self.selected_wire_id = None;
+                                    self.selected_device_id = None;
+                                    self.wiring_start = None;
+                                    self.status_message = format!(
+                                        "Встановлено шину Hager {} ({:.0} мм, ~{:.0}М).",
+                                        poles.short_label(),
+                                        length_mm,
+                                        (length_mm / 18.0).round()
+                                    );
+                                }
+                            }
+                        }
+                    }
                 }
-                Some(start) => {
-                    if start == tref {
-                        self.wiring_start = None;
-                        self.status_message = "Прокладання проводу скасовано.".to_string();
-                    } else {
-                        self.push_undo_snapshot();
-                        let wid = self.project.next_wire_id;
-                        self.project.next_wire_id += 1;
-                        let lane = pick_auto_lane(&self.project.wires, start, tref, geom);
-                        self.project.wires.push(WireConnection {
-                            id: wid,
-                            from: start,
-                            to: tref,
-                            color: self.active_wire_color,
-                            section: String::new(),
-                            lane,
-                            label: String::new(),
-                            offset_y1_mm: 0.0,
-                            offset_x_mm: 0.0,
-                            offset_y2_mm: 0.0,
-                        });
-                        self.selected_wire_id = Some(wid);
-                        self.wiring_start = None;
+            } else {
+                match self.wiring_start {
+                    None => {
+                        self.wiring_start = Some(tref);
+                        self.selected_wire_id = None;
+                        self.selected_busbar_id = None;
                         self.status_message = format!(
-                            "З'єднано: {} → {} ({}).",
-                            self.describe_terminal(start),
-                            self.describe_terminal(tref),
-                            self.active_wire_color.short_label()
+                            "Початок проводу: {}. Клікни другу клему (Esc — скасувати).",
+                            self.describe_terminal(tref)
                         );
+                    }
+                    Some(start) => {
+                        if start == tref {
+                            self.wiring_start = None;
+                            self.status_message = "Прокладання проводу скасовано.".to_string();
+                        } else {
+                            self.push_undo_snapshot();
+                            let wid = self.project.next_wire_id;
+                            self.project.next_wire_id += 1;
+                            let lane = pick_auto_lane(&self.project.wires, start, tref, geom);
+                            self.project.wires.push(WireConnection {
+                                id: wid,
+                                from: start,
+                                to: tref,
+                                color: self.active_wire_color,
+                                section: String::new(),
+                                lane,
+                                label: String::new(),
+                                offset_y1_mm: 0.0,
+                                offset_x_mm: 0.0,
+                                offset_y2_mm: 0.0,
+                            });
+                            self.selected_wire_id = Some(wid);
+                            self.selected_busbar_id = None;
+                            self.wiring_start = None;
+                            self.status_message = format!(
+                                "З'єднано: {} → {} ({}).",
+                                self.describe_terminal(start),
+                                self.describe_terminal(tref),
+                                self.active_wire_color.short_label()
+                            );
+                        }
                     }
                 }
             }
@@ -1381,11 +1529,16 @@ impl DinSchemaApp {
         {
             if let Some((wid, axis_opt)) = hovered_wire {
                 self.selected_wire_id = Some(wid);
+                self.selected_busbar_id = None;
                 self.selected_device_id = None;
                 if let Some(axis) = axis_opt {
                     self.push_undo_snapshot();
                     self.dragging_wire = Some((wid, axis));
                 }
+            } else if let Some(bid) = hovered_busbar {
+                self.selected_busbar_id = Some(bid);
+                self.selected_wire_id = None;
+                self.selected_device_id = None;
             }
         }
     }
@@ -1534,6 +1687,7 @@ impl DinSchemaApp {
                         self.current_file_path = Some(path.clone());
                         self.selected_device_id = None;
                         self.selected_wire_id = None;
+                        self.selected_busbar_id = None;
                         self.wiring_start = None;
                         self.dragging_wire = None;
                         self.active_row = 0;
@@ -1555,6 +1709,7 @@ impl DinSchemaApp {
         self.current_file_path = None;
         self.selected_device_id = None;
         self.selected_wire_id = None;
+        self.selected_busbar_id = None;
         self.wiring_start = None;
         self.dragging_wire = None;
         self.active_row = 0;
@@ -1594,7 +1749,9 @@ impl eframe::App for DinSchemaApp {
         }
         // Удаление выбранного провода или модуля по клавише Delete (если курсор не в поле ввода текста)
         if !ctx.wants_keyboard_input() && ctx.input(|i| i.key_pressed(egui::Key::Delete)) {
-            if self.selected_wire_id.is_some() {
+            if self.selected_busbar_id.is_some() {
+                self.delete_selected_busbar();
+            } else if self.selected_wire_id.is_some() {
                 self.delete_selected_wire();
             } else if self.selected_device_id.is_some() {
                 self.delete_selected();
@@ -1604,7 +1761,10 @@ impl eframe::App for DinSchemaApp {
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.wiring_start.is_some() {
                 self.wiring_start = None;
-                self.status_message = "Прокладання проводу скасовано.".to_string();
+                self.status_message = "Прокладання скасовано.".to_string();
+            } else if self.active_busbar_poles.is_some() {
+                self.active_busbar_poles = None;
+                self.status_message = "Повернено режим прокладання проводів.".to_string();
             }
             self.dragging_wire = None;
             if self.dragging_device_id.is_some() || self.dragging_catalog_item.is_some() {
@@ -1886,6 +2046,80 @@ impl eframe::App for DinSchemaApp {
         egui::SidePanel::right("inspector_panel")
             .default_width(285.0)
             .show(ctx, |ui| {
+                if let Some(bid) = self.selected_busbar_id {
+                    ui.heading("Властивості фазної шини");
+                    ui.separator();
+                    let exists = self.project.busbars.iter().any(|b| b.id == bid);
+                    if exists {
+                        if ui.button("Видалити шину (Del)").clicked() {
+                            self.delete_selected_busbar();
+                            return;
+                        }
+                        ui.separator();
+                        if let Some(b) = self.project.busbars.iter_mut().find(|b| b.id == bid) {
+                            ui.strong(format!("Hager {}", b.poles.article()));
+                            ui.small(b.poles.name_uk());
+                            ui.add_space(6.0);
+
+                            ui.label("Полюсність / модель:");
+                            ui.horizontal_wrapped(|ui| {
+                                for &p in BusbarPoles::all() {
+                                    let is_cur = b.poles == p;
+                                    let btn = egui::Button::new(
+                                        egui::RichText::new(p.short_label()).color(if is_cur {
+                                            egui::Color32::WHITE
+                                        } else {
+                                            egui::Color32::from_rgb(15, 23, 42)
+                                        }),
+                                    )
+                                    .fill(if is_cur {
+                                        egui::Color32::from_rgb(180, 98, 52)
+                                    } else {
+                                        egui::Color32::from_rgb(241, 245, 249)
+                                    });
+                                    if ui.add(btn).clicked() {
+                                        b.poles = p;
+                                    }
+                                }
+                            });
+
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.label("Сторона:");
+                                if ui.selectable_label(b.side == TerminalSide::Bottom, "Низ (вилка)").clicked() {
+                                    b.side = TerminalSide::Bottom;
+                                }
+                                if ui.selectable_label(b.side == TerminalSide::Top, "Верх").clicked() {
+                                    b.side = TerminalSide::Top;
+                                }
+                            });
+
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.label("Початок (мм):");
+                                ui.add(egui::DragValue::new(&mut b.start_mm).speed(1.0).range(0.0..=500.0));
+                            });
+                            ui.horizontal(|ui| {
+                                ui.label("Довжина (мм):");
+                                ui.add(egui::DragValue::new(&mut b.length_mm).speed(1.0).range(18.0..=1000.0));
+                                if ui.small_button("-1М").clicked() {
+                                    b.length_mm = (b.length_mm - 18.0).max(18.0);
+                                }
+                                if ui.small_button("+1М").clicked() {
+                                    b.length_mm = (b.length_mm + 18.0).min(1000.0);
+                                }
+                            });
+                            ui.small(format!("Охоплено модулів: ~{:.1}М", b.length_mm / 18.0));
+
+                            ui.add_space(6.0);
+                            ui.label("Примітка:");
+                            ui.text_edit_singleline(&mut b.note);
+                        }
+                    } else {
+                        self.selected_busbar_id = None;
+                    }
+                    return;
+                }
                 if let Some(wid) = self.selected_wire_id {
                     ui.heading("Властивості проводу");
                     ui.separator();
@@ -2315,7 +2549,7 @@ impl eframe::App for DinSchemaApp {
                         ui.horizontal_wrapped(|ui| {
                             ui.strong("Жила:");
                             for &c in WireColor::all() {
-                                let is_cur = self.active_wire_color == c;
+                                let is_cur = self.active_busbar_poles.is_none() && self.active_wire_color == c;
                                 let col = wire_color32(c);
                                 let text = egui::RichText::new(c.short_label()).color(
                                     if is_cur && !c.needs_dark_text() {
@@ -2329,20 +2563,52 @@ impl eframe::App for DinSchemaApp {
                                     .stroke(egui::Stroke::new(1.5_f32, col));
                                 if ui.add(btn).clicked() {
                                     self.active_wire_color = c;
+                                    self.active_busbar_poles = None;
+                                    self.wiring_start = None;
                                 }
                             }
                             ui.separator();
-                            ui.small("Клік по 2 клемах — провід • Тягни лінію мишкою — зсув • Del — видалити");
+                            ui.strong("Шина:");
+                            let copper_accent = egui::Color32::from_rgb(184, 102, 54);
+                            for &p in BusbarPoles::all() {
+                                let is_cur = self.active_busbar_poles == Some(p);
+                                let text = egui::RichText::new(p.short_label()).color(if is_cur {
+                                    egui::Color32::WHITE
+                                } else {
+                                    egui::Color32::from_rgb(15, 23, 42)
+                                });
+                                let btn = egui::Button::new(text)
+                                    .fill(if is_cur { copper_accent } else { egui::Color32::WHITE })
+                                    .stroke(egui::Stroke::new(1.5_f32, copper_accent));
+                                if ui.add(btn).clicked() {
+                                    if is_cur {
+                                        self.active_busbar_poles = None;
+                                    } else {
+                                        self.active_busbar_poles = Some(p);
+                                    }
+                                    self.wiring_start = None;
+                                }
+                            }
+                            ui.separator();
+                            if let Some(p) = self.active_busbar_poles {
+                                ui.small(format!("Шина {}: клік по першій та останній клемі на одній рейці • Del — видалити", p.short_label()));
+                            } else {
+                                ui.small("Клік по 2 клемах — провід • Тягни лінію мишкою — зсув • Del — видалити");
+                            }
                             ui.separator();
                             if self.wiring_start.is_some() && ui.button("Скасувати (Esc)").clicked() {
                                 self.wiring_start = None;
                             }
-                            if !self.project.wires.is_empty() && ui.button("Очистити всі").clicked() {
+                            if (!self.project.wires.is_empty() || !self.project.busbars.is_empty())
+                                && ui.button("Очистити всі").clicked()
+                            {
                                 self.push_undo_snapshot();
                                 self.project.wires.clear();
+                                self.project.busbars.clear();
                                 self.selected_wire_id = None;
+                                self.selected_busbar_id = None;
                                 self.wiring_start = None;
-                                self.status_message = "Усі монтажні проводи видалено.".to_string();
+                                self.status_message = "Усі монтажні проводи та фазні шини видалено.".to_string();
                             }
                         });
                     });

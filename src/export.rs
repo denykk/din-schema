@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use crate::models::{EnclosurePreset, Project};
+use crate::models::{BusbarPoles, EnclosurePreset, Project};
 
 /// Экранирует спецсимволы XML/SVG, чтобы подписи вроде `1P+N` или `<16A` не ломали SVG.
 fn escape_xml(input: &str) -> String {
@@ -397,6 +397,24 @@ pub fn export_bom_csv(
     for ((brand, article, name, half_mods), qty) in counts {
         let mods = half_mods as f32 / 2.0;
         csv.push_str(&format!("{brand};{article};{name};{mods:.1};{qty}\n"));
+    }
+
+    // Фазні з'єднувальні шини-гребінки Hager KDN (підрахунок потрібної кількості цілих шин)
+    let mut busbar_mm: BTreeMap<BusbarPoles, f32> = BTreeMap::new();
+    for b in &project.busbars {
+        *busbar_mm.entry(b.poles).or_insert(0.0) += b.length_mm.max(18.0);
+    }
+    for (poles, total_mm) in busbar_mm {
+        let pcs = (total_mm / poles.nominal_length_mm()).ceil().max(1.0) as usize;
+        let used_mods = (total_mm / 18.0).round() as usize;
+        csv.push_str(&format!(
+            "Hager;{};{} (використано ~{}М);{:.1};{}\n",
+            poles.article(),
+            poles.name_uk(),
+            used_mods,
+            poles.nominal_modules(),
+            pcs,
+        ));
     }
 
     fs::write(output_path, csv).map_err(|e| format!("Помилка запису CSV: {e}"))

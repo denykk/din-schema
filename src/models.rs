@@ -403,6 +403,94 @@ pub struct WireConnection {
     pub offset_y2_mm: f32,
 }
 
+
+/// Полюсність фазної з'єднувальної шини-гребінки Hager KDN (вилка).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum BusbarPoles {
+    P1,
+    P2,
+    P3,
+}
+
+impl BusbarPoles {
+    pub fn all() -> &'static [BusbarPoles] {
+        &[BusbarPoles::P1, BusbarPoles::P2, BusbarPoles::P3]
+    }
+
+    pub fn article(self) -> &'static str {
+        match self {
+            BusbarPoles::P1 => "KDN163B",
+            BusbarPoles::P2 => "KDN263A",
+            BusbarPoles::P3 => "KDN380A",
+        }
+    }
+
+    pub fn short_label(self) -> &'static str {
+        match self {
+            BusbarPoles::P1 => "1P (KDN163B)",
+            BusbarPoles::P2 => "2P (KDN263A)",
+            BusbarPoles::P3 => "3P (KDN380A)",
+        }
+    }
+
+    pub fn name_uk(self) -> &'static str {
+        match self {
+            BusbarPoles::P1 => "Шина фазна 1P 10мм² 63А 57M (вилка)",
+            BusbarPoles::P2 => "Шина фазна 2P 10мм² 63А 12M (вилка)",
+            BusbarPoles::P3 => "Шина фазна 3P 16мм² 80А 12M (вилка)",
+        }
+    }
+
+    pub fn marking(self) -> &'static str {
+        match self {
+            BusbarPoles::P1 => ":hager  KDN163B  AC 230/400V  10mm²  CE",
+            BusbarPoles::P2 => ":hager  KDN263A  AC 230/400V  10mm²  CE",
+            BusbarPoles::P3 => ":hager  KDN380A  AC 230/400V  16mm²  CE",
+        }
+    }
+
+    pub fn pole_count(self) -> u8 {
+        match self {
+            BusbarPoles::P1 => 1,
+            BusbarPoles::P2 => 2,
+            BusbarPoles::P3 => 3,
+        }
+    }
+
+    pub fn nominal_length_mm(self) -> f32 {
+        match self {
+            BusbarPoles::P1 => 1000.0,
+            BusbarPoles::P2 => 210.0,
+            BusbarPoles::P3 => 210.0,
+        }
+    }
+
+    pub fn nominal_modules(self) -> f32 {
+        match self {
+            BusbarPoles::P1 => 57.0,
+            BusbarPoles::P2 => 12.0,
+            BusbarPoles::P3 => 12.0,
+        }
+    }
+}
+
+fn default_next_busbar_id() -> u64 {
+    1
+}
+
+/// Фазна з'єднувальна шина-гребінка (вилка Hager KDN), встановлена на клеми ряду DIN-рейки.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CombBusbar {
+    pub id: u64,
+    pub rail_idx: usize,
+    pub side: TerminalSide,
+    pub poles: BusbarPoles,
+    pub start_mm: f32,
+    pub length_mm: f32,
+    #[serde(default)]
+    pub note: String,
+}
+
 /// Весь проект электрощита, который сохраняется в JSON-файл.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Project {
@@ -421,6 +509,11 @@ pub struct Project {
     /// Нижня клемна планка N/PE/L (типу Hager VZ463).
     #[serde(default)]
     pub bottom_terminals: Vec<PlacedDevice>,
+    /// Фазні з'єднувальні шини-гребінки (Hager KDN163B / KDN263A / KDN380A).
+    #[serde(default)]
+    pub busbars: Vec<CombBusbar>,
+    #[serde(default = "default_next_busbar_id")]
+    pub next_busbar_id: u64,
 }
 
 impl Project {
@@ -434,6 +527,8 @@ impl Project {
             next_wire_id: 1,
             top_terminals: Vec::new(),
             bottom_terminals: Vec::new(),
+            busbars: Vec::new(),
+            next_busbar_id: 1,
         }
     }
 
