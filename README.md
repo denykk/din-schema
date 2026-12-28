@@ -7,13 +7,13 @@
 ## Скріншоти
 
 ### Компонування щита та клемна планка Hager VZ463 (QuickConnect)
-[docs/screenshots/layout.jpg]
+<img src="docs/screenshots/layout.jpg" alt="DIN-Schema Layout" width="100%">
 
 ### Монтажна схема (режим «Проводи»)
-[docs/screenshots/wiring.jpg]
+<img src="docs/screenshots/wiring.jpg" alt="DIN-Schema Wiring" width="100%">
 
 ### Однолінійна схема (ДСТУ / ГОСТ)
-[docs/screenshots/schematic.jpg]
+<img src="docs/screenshots/schematic.jpg" alt="DIN-Schema Schematic" width="100%">
 
 ## Можливості
 
