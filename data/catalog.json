@@ -822,5 +822,113 @@
     "default_rating": "63A",
     "default_prefix": "XL",
     "poles": "1P"
+  },
+  {
+    "article": "VDT63-2P-25-30",
+    "brand": "Takel",
+    "name": "ПЗВ ВДТ-63 2P 25A 30mA AC 4.5kA (арт. 506307)",
+    "category": "Rcd",
+    "width_half_modules": 4,
+    "width_mm": 36.0,
+    "height_mm": 82.0,
+    "default_rating": "25A/30mA AC",
+    "default_prefix": "QFD",
+    "poles": "2P"
+  },
+  {
+    "article": "VDT63-2P-40-30",
+    "brand": "Takel",
+    "name": "ПЗВ ВДТ-63 2P 40A 30mA AC 4.5kA (арт. 506312)",
+    "category": "Rcd",
+    "width_half_modules": 4,
+    "width_mm": 36.0,
+    "height_mm": 82.0,
+    "default_rating": "40A/30mA AC",
+    "default_prefix": "QFD",
+    "poles": "2P"
+  },
+  {
+    "article": "VDT63-2P-40-100",
+    "brand": "Takel",
+    "name": "ПЗВ ВДТ-63 2P 40A 100mA AC 4.5kA (арт. 506310)",
+    "category": "Rcd",
+    "width_half_modules": 4,
+    "width_mm": 36.0,
+    "height_mm": 82.0,
+    "default_rating": "40A/100mA AC",
+    "default_prefix": "QFD",
+    "poles": "2P"
+  },
+  {
+    "article": "VDT63-2P-63-30",
+    "brand": "Takel",
+    "name": "ПЗВ ВДТ-63 2P 63A 30mA AC 4.5kA (арт. 506318)",
+    "category": "Rcd",
+    "width_half_modules": 4,
+    "width_mm": 36.0,
+    "height_mm": 82.0,
+    "default_rating": "63A/30mA AC",
+    "default_prefix": "QFD",
+    "poles": "2P"
+  },
+  {
+    "article": "VDT63-2P-63-100",
+    "brand": "Takel",
+    "name": "ПЗВ ВДТ-63 2P 63A 100mA AC 4.5kA (арт. 506316)",
+    "category": "Rcd",
+    "width_half_modules": 4,
+    "width_mm": 36.0,
+    "height_mm": 82.0,
+    "default_rating": "63A/100mA AC",
+    "default_prefix": "QFD",
+    "poles": "2P"
+  },
+  {
+    "article": "VDT63-4P-25-30",
+    "brand": "Takel",
+    "name": "ПЗВ ВДТ-63 4P 25A 30mA AC 4.5kA (арт. 506331)",
+    "category": "Rcd",
+    "width_half_modules": 8,
+    "width_mm": 72.0,
+    "height_mm": 82.0,
+    "default_rating": "25A/30mA AC",
+    "default_prefix": "QFD",
+    "poles": "4P"
+  },
+  {
+    "article": "VDT63-4P-40-30",
+    "brand": "Takel",
+    "name": "ПЗВ ВДТ-63 4P 40A 30mA AC 4.5kA (арт. 506337)",
+    "category": "Rcd",
+    "width_half_modules": 8,
+    "width_mm": 72.0,
+    "height_mm": 82.0,
+    "default_rating": "40A/30mA AC",
+    "default_prefix": "QFD",
+    "poles": "4P"
+  },
+  {
+    "article": "VDT63-4P-63-30",
+    "brand": "Takel",
+    "name": "ПЗВ ВДТ-63 4P 63A 30mA AC 4.5kA (арт. 506343)",
+    "category": "Rcd",
+    "width_half_modules": 8,
+    "width_mm": 72.0,
+    "height_mm": 82.0,
+    "default_rating": "63A/30mA AC",
+    "default_prefix": "QFD",
+    "poles": "4P"
+  },
+  {
+    "article": "VDT63-4P-63-300",
+    "brand": "Takel",
+    "name": "ПЗВ ВДТ-63 4P 63A 300mA AC 4.5kA (арт. 506342)",
+    "category": "Rcd",
+    "width_half_modules": 8,
+    "width_mm": 72.0,
+    "height_mm": 82.0,
+    "default_rating": "63A/300mA AC",
+    "default_prefix": "QFD",
+    "poles": "4P"
   }
 ]

@@ -1672,14 +1672,14 @@ impl eframe::App for DinSchemaApp {
                 ui.separator();
 
                 if ui
-                    .add_enabled(!self.undo_stack.is_empty(), egui::Button::new("↶"))
+                    .add_enabled(!self.undo_stack.is_empty(), egui::Button::new("<-"))
                     .on_hover_text("Скасувати (Ctrl+Z)")
                     .clicked()
                 {
                     self.action_undo();
                 }
                 if ui
-                    .add_enabled(!self.redo_stack.is_empty(), egui::Button::new("↷"))
+                    .add_enabled(!self.redo_stack.is_empty(), egui::Button::new("->"))
                     .on_hover_text("Повернути (Ctrl+Y)")
                     .clicked()
                 {

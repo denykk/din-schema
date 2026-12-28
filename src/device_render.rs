@@ -3092,6 +3092,10 @@ pub fn draw_device_front(
         draw_takel_afdd(painter, rect, dev, is_selected);
         return;
     }
+    if art_up.starts_with("VDT63") || art_up.starts_with("ВДТ-63") {
+        draw_takel_vdt63(painter, rect, dev, is_selected);
+        return;
+    }
     if art_up.contains("ZUBR") {
         draw_zubr_d2(painter, rect, dev, is_selected);
         return;
@@ -3682,4 +3686,250 @@ pub fn draw_hager_quickconnect(
             egui::Stroke::new(2.2_f32, egui::Color32::from_rgb(37, 99, 235)),
         );
     }
+}
+
+/// Реалистичная отрисовка электромеханического УЗО Takel ВДТ-63 (2P 36×82 мм / 4P 72×82 мм):
+/// - Светло-серый тёплый корпус, сверху логотип TAKEL (синий квадрат с молнией + TAKEL);
+/// - Слева: «ВДТ-63», рамка [4500] + [~], голубая кнопка «T / ТЕСТ» и «IEC 61008»;
+/// - Справа: зелёное окошко индикации, синий номинал (40A / 63A / 25A), «IΔn 100mA» и фирменный синий рычажок TAKEL;
+/// - На правой клемме маркировка «N».
+fn draw_takel_vdt63(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    dev: &PlacedDevice,
+    is_selected: bool,
+) {
+    let w = rect.width();
+    let h = rect.height();
+    let poles = dev.pole_count().clamp(2, 4);
+    let takel_blue = egui::Color32::from_rgb(46, 138, 206);
+    let takel_blue_dark = egui::Color32::from_rgb(28, 96, 152);
+    let body_col = egui::Color32::from_rgb(240, 240, 236);
+    let face_col = egui::Color32::from_rgb(247, 247, 244);
+    let ink = egui::Color32::from_rgb(30, 41, 59);
+    let muted = egui::Color32::from_rgb(100, 116, 139);
+
+    // 1. Внешний корпус
+    painter.rect_filled(rect, 3.0_f32, body_col);
+
+    // Верхняя и нижняя клеммные ступеньки + винты + маркировка N справа
+    let term_h = h * 0.16;
+    let face_rect = egui::Rect::from_min_max(
+        egui::pos2(rect.left() + 1.5, rect.top() + term_h),
+        egui::pos2(rect.right() - 1.5, rect.bottom() - term_h),
+    );
+    painter.rect_filled(face_rect, 2.0_f32, face_col);
+    painter.rect_stroke(
+        face_rect,
+        2.0_f32,
+        egui::Stroke::new(0.8_f32, egui::Color32::from_rgb(196, 200, 206)),
+    );
+
+    let screw_r = (w / (poles as f32 * 4.2)).clamp(3.0, 5.2);
+    for p in 0..poles {
+        let sx = rect.left() + w * ((p as f32 + 0.5) / poles as f32);
+        for &sy in &[rect.top() + term_h * 0.48, rect.bottom() - term_h * 0.48] {
+            painter.circle_filled(egui::pos2(sx, sy), screw_r + 1.1, egui::Color32::from_rgb(185, 190, 196));
+            painter.circle_filled(egui::pos2(sx, sy), screw_r, egui::Color32::from_rgb(218, 222, 228));
+            let d = screw_r * 0.55;
+            let st = egui::Stroke::new(0.85_f32, egui::Color32::from_rgb(71, 85, 105));
+            painter.line_segment([egui::pos2(sx - d, sy), egui::pos2(sx + d, sy)], st);
+            painter.line_segment([egui::pos2(sx, sy - d), egui::pos2(sx, sy + d)], st);
+        }
+        if p == poles - 1 {
+            painter.text(
+                egui::pos2(sx, rect.top() + term_h - 3.5),
+                egui::Align2::CENTER_BOTTOM,
+                "N",
+                egui::FontId::proportional(7.5),
+                muted,
+            );
+        }
+    }
+
+    // 2. Шапка: синий квадрат TAKEL + жирный текст TAKEL
+    let pad_x = (w * 0.06).clamp(3.0, 6.0);
+    let logo_y = face_rect.top() + 8.0;
+    let logo_sq = egui::Rect::from_min_size(
+        egui::pos2(face_rect.left() + pad_x, face_rect.top() + 4.0),
+        egui::vec2(9.0, 9.0),
+    );
+    painter.rect_filled(logo_sq, 1.2_f32, takel_blue);
+    painter.text(
+        logo_sq.center(),
+        egui::Align2::CENTER_CENTER,
+        "T",
+        egui::FontId::proportional(7.5),
+        egui::Color32::WHITE,
+    );
+    painter.text(
+        egui::pos2(logo_sq.right() + 3.0, logo_y),
+        egui::Align2::LEFT_CENTER,
+        "TAKEL",
+        egui::FontId::proportional((w * 0.14).clamp(8.5, 11.5)),
+        ink,
+    );
+
+    // 3. Делим лицевую панель на левую зону (маркировка + кнопка ТЕСТ) и правую (номинал + рычажок)
+    let split_x = if poles >= 4 {
+        face_rect.left() + face_rect.width() * 0.44
+    } else {
+        face_rect.center().x
+    };
+
+    // Разбираем номинал (например "40A/100mA AC" -> "40A" и "100mA")
+    let mut parts = dev.rating.split('/');
+    let amp_txt = parts.next().unwrap_or("40A").trim();
+    let ma_txt = parts
+        .next()
+        .map(|s| s.split_whitespace().next().unwrap_or("30mA"))
+        .unwrap_or("30mA");
+
+    // Левая сторона: ВДТ-63, [4500] [~], кнопка T/ТЕСТ
+    painter.text(
+        egui::pos2(face_rect.left() + pad_x, face_rect.top() + face_rect.height() * 0.24),
+        egui::Align2::LEFT_CENTER,
+        "ВДТ-63",
+        egui::FontId::proportional(8.0),
+        ink,
+    );
+    painter.text(
+        egui::pos2(face_rect.left() + pad_x, face_rect.top() + face_rect.height() * 0.36),
+        egui::Align2::LEFT_CENTER,
+        &dev.designation,
+        egui::FontId::proportional(7.5),
+        muted,
+    );
+
+    // Рамочка [4500] + [~]
+    let box_y = face_rect.top() + face_rect.height() * 0.50;
+    let b4500 = egui::Rect::from_min_size(
+        egui::pos2(face_rect.left() + pad_x, box_y - 5.0),
+        egui::vec2(22.0, 9.5),
+    );
+    painter.rect_stroke(b4500, 0.8_f32, egui::Stroke::new(0.7_f32, ink));
+    painter.text(
+        b4500.center(),
+        egui::Align2::CENTER_CENTER,
+        "4500",
+        egui::FontId::proportional(6.8),
+        ink,
+    );
+    let bac = egui::Rect::from_min_size(
+        egui::pos2(b4500.right() + 2.0, box_y - 5.0),
+        egui::vec2(10.0, 9.5),
+    );
+    painter.rect_stroke(bac, 0.8_f32, egui::Stroke::new(0.7_f32, ink));
+    painter.text(
+        bac.center(),
+        egui::Align2::CENTER_CENTER,
+        "~",
+        egui::FontId::proportional(8.0),
+        ink,
+    );
+
+    // Синяя кнопка «T» (ТЕСТ) внизу слева
+    let test_w = (split_x - face_rect.left() - pad_x * 2.0).clamp(16.0, 26.0);
+    let test_rect = egui::Rect::from_min_size(
+        egui::pos2(face_rect.left() + pad_x + 2.0, face_rect.top() + face_rect.height() * 0.66),
+        egui::vec2(test_w, 12.0),
+    );
+    painter.rect_filled(test_rect, 1.5_f32, takel_blue);
+    painter.rect_stroke(test_rect, 1.5_f32, egui::Stroke::new(0.8_f32, takel_blue_dark));
+    painter.text(
+        test_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "T",
+        egui::FontId::proportional(8.0),
+        egui::Color32::WHITE,
+    );
+    painter.text(
+        egui::pos2(test_rect.center().x, test_rect.bottom() + 5.5),
+        egui::Align2::CENTER_CENTER,
+        "ТЕСТ",
+        egui::FontId::proportional(6.5),
+        takel_blue_dark,
+    );
+
+    // Правая сторона: зелёный индикатор, синий номинал, IΔn и синий рычажок TAKEL
+    let right_cx = (split_x + face_rect.right() - pad_x) * 0.5;
+    let ind_rect = egui::Rect::from_center_size(
+        egui::pos2(face_rect.right() - pad_x - 6.0, face_rect.top() + face_rect.height() * 0.20),
+        egui::vec2(10.0, 3.8),
+    );
+    painter.rect_filled(ind_rect, 0.8_f32, egui::Color32::from_rgb(46, 148, 76));
+
+    painter.text(
+        egui::pos2(right_cx, face_rect.top() + face_rect.height() * 0.34),
+        egui::Align2::CENTER_CENTER,
+        amp_txt,
+        egui::FontId::proportional((w * 0.16).clamp(9.5, 13.0)),
+        takel_blue,
+    );
+    painter.text(
+        egui::pos2(right_cx, face_rect.top() + face_rect.height() * 0.47),
+        egui::Align2::CENTER_CENTER,
+        format!("IΔn {}", ma_txt),
+        egui::FontId::proportional(7.0),
+        ink,
+    );
+
+    // Фирменный синий рычажок TAKEL
+    let tog_w = (face_rect.right() - split_x - pad_x * 1.5).clamp(20.0, w * 0.48);
+    let tog_h = (face_rect.height() * 0.25).clamp(16.0, 24.0);
+    let tog_well = egui::Rect::from_center_size(
+        egui::pos2(right_cx, face_rect.top() + face_rect.height() * 0.72),
+        egui::vec2(tog_w, tog_h),
+    );
+    painter.rect_filled(tog_well, 2.0_f32, egui::Color32::from_rgb(206, 212, 220));
+    let tog_bar = egui::Rect::from_min_max(
+        egui::pos2(tog_well.left() + 1.5, tog_well.top() + 2.0),
+        egui::pos2(tog_well.right() - 1.5, tog_well.bottom() - 2.0),
+    );
+    painter.rect_filled(tog_bar, 2.5_f32, takel_blue);
+    painter.rect_stroke(tog_bar, 2.5_f32, egui::Stroke::new(0.9_f32, takel_blue_dark));
+    // Нижний выступ рычажка
+    let lip = egui::Rect::from_min_max(
+        egui::pos2(tog_bar.left(), tog_bar.bottom() - 5.5),
+        tog_bar.max,
+    );
+    painter.rect_filled(lip, 2.0_f32, egui::Color32::from_rgb(72, 162, 226));
+    painter.text(
+        egui::pos2(tog_bar.center().x, tog_bar.top() + (tog_bar.height() - 5.5) * 0.5),
+        egui::Align2::CENTER_CENTER,
+        "I",
+        egui::FontId::proportional(8.0),
+        egui::Color32::WHITE,
+    );
+
+    // Подпись помещения / группы на нижней кромке (если задана)
+    let caption = if !dev.room.is_empty() {
+        dev.room.as_str()
+    } else if !dev.load_label.is_empty() {
+        dev.load_label.as_str()
+    } else {
+        ""
+    };
+    if !caption.is_empty() {
+        let cap_r = egui::Rect::from_center_size(
+            egui::pos2(face_rect.center().x, face_rect.bottom() - 6.5),
+            egui::vec2((face_rect.width() - 6.0).max(20.0), 10.5),
+        );
+        painter.rect_filled(cap_r, 1.5_f32, egui::Color32::from_rgba_unmultiplied(255, 255, 255, 220));
+        painter.text(
+            cap_r.center(),
+            egui::Align2::CENTER_CENTER,
+            caption,
+            egui::FontId::proportional(7.5),
+            ink,
+        );
+    }
+
+    // Внешняя рамка
+    let border = if is_selected {
+        egui::Stroke::new(2.5_f32, egui::Color32::from_rgb(37, 99, 235))
+    } else {
+        egui::Stroke::new(1.0_f32, egui::Color32::from_rgb(100, 116, 139))
+    };
+    painter.rect_stroke(rect, 3.0_f32, border);
 }

@@ -458,7 +458,7 @@ pub fn draw_schematic_view(
         return;
     }
 
-    let left_col_w = 185.0_f32;
+    let left_col_w = 134.0_f32;
     let col_w = 118.0_f32;
     let num_cols = plan.outgoing.len().max(4);
     let right_pad = 36.0_f32;
@@ -482,7 +482,7 @@ pub fn draw_schematic_view(
     let cable_zone_h = 92.0_f32;
     let table_top = cable_zone_top + cable_zone_h;
 
-    let row_heights = [36.0_f32, 24.0, 24.0, 24.0, 24.0, 24.0];
+    let row_heights = [52.0_f32, 24.0, 24.0, 24.0, 24.0, 24.0];
     let table_h: f32 = row_heights.iter().sum();
 
     let total_w = (left_col_w + num_cols as f32 * col_w + right_pad + 20.0).max(860.0);
@@ -854,15 +854,11 @@ pub fn draw_schematic_view(
                 }
 
                 let cell_val = match r_idx {
-                    0 => {
-                        let txt = match (dev.room.is_empty(), dev.load_label.is_empty()) {
-                            (false, false) => format!("{}\n{}", truncate_chars(&dev.room, 14), truncate_chars(&dev.load_label, 14)),
-                            (false, true) => truncate_chars(&dev.room, 15),
-                            (true, false) => truncate_chars(&dev.load_label, 15),
-                            (true, true) => truncate_chars(&dev.name, 14),
-                        };
-                        txt
-                    }
+                    0 => build_consumer_cell_lines(dev, 16)
+                        .into_iter()
+                        .map(|(s, _)| s)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
                     1 => {
                         if dev.group_no.is_empty() {
                             format!("гр.{}", cidx + 1)
@@ -896,6 +892,102 @@ pub fn draw_schematic_view(
             cur_y += rh;
         }
     });
+}
+
+fn wrap_text_lines(text: &str, max_chars: usize, max_lines: usize) -> Vec<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || max_chars == 0 || max_lines == 0 {
+        return Vec::new();
+    }
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut current_len = 0usize;
+
+    for word in trimmed.split_whitespace() {
+        let wlen = word.chars().count();
+        if current.is_empty() {
+            if wlen <= max_chars {
+                current.push_str(word);
+                current_len = wlen;
+            } else {
+                let mut rest = word;
+                while !rest.is_empty() {
+                    if lines.len() + 1 >= max_lines {
+                        lines.push(truncate_chars(rest, max_chars));
+                        return lines;
+                    }
+                    let take: String = rest.chars().take(max_chars).collect();
+                    let byte_len = take.len();
+                    lines.push(take);
+                    rest = &rest[byte_len..];
+                }
+            }
+        } else if current_len + 1 + wlen <= max_chars {
+            current.push(' ');
+            current.push_str(word);
+            current_len += 1 + wlen;
+        } else {
+            if lines.len() + 1 >= max_lines {
+                let combined = format!("{} {}", current, word);
+                lines.push(truncate_chars(&combined, max_chars));
+                return lines;
+            }
+            lines.push(std::mem::take(&mut current));
+            if wlen <= max_chars {
+                current.push_str(word);
+                current_len = wlen;
+            } else {
+                let mut rest = word;
+                while !rest.is_empty() {
+                    if lines.len() + 1 >= max_lines {
+                        lines.push(truncate_chars(rest, max_chars));
+                        return lines;
+                    }
+                    let take: String = rest.chars().take(max_chars).collect();
+                    let byte_len = take.len();
+                    lines.push(take);
+                    rest = &rest[byte_len..];
+                }
+                current_len = 0;
+            }
+        }
+    }
+    if !current.is_empty() && lines.len() < max_lines {
+        lines.push(current);
+    }
+    lines
+}
+
+/// Разбивает название помещения и потребителя на несколько строк для ячейки таблицы ГОСТ.
+/// Возвращает пары (текст_строки, жирный_ли_шрифт).
+fn build_consumer_cell_lines(dev: &PlacedDevice, max_chars: usize) -> Vec<(String, bool)> {
+    let mut out: Vec<(String, bool)> = Vec::new();
+    match (dev.room.trim().is_empty(), dev.load_label.trim().is_empty()) {
+        (false, false) => {
+            for line in wrap_text_lines(&dev.room, max_chars, 2) {
+                out.push((line, true));
+            }
+            for line in wrap_text_lines(&dev.load_label, max_chars, 2) {
+                out.push((line, false));
+            }
+        }
+        (false, true) => {
+            for line in wrap_text_lines(&dev.room, max_chars, 4) {
+                out.push((line, false));
+            }
+        }
+        (true, false) => {
+            for line in wrap_text_lines(&dev.load_label, max_chars, 4) {
+                out.push((line, false));
+            }
+        }
+        (true, true) => {
+            for line in wrap_text_lines(&dev.name, max_chars, 4) {
+                out.push((line, false));
+            }
+        }
+    }
+    out
 }
 
 fn escape_xml(input: &str) -> String {
@@ -1090,7 +1182,7 @@ pub fn export_schematic_svg(
 pub fn render_schematic_svg(project: &Project, enclosure: &EnclosurePreset) -> String {
     let plan = build_gost_plan(project);
 
-    let left_col_w = 185.0_f32;
+    let left_col_w = 134.0_f32;
     let col_w = 112.0_f32;
     let num_cols = plan.outgoing.len().max(4);
     let margin = 20.0_f32;
@@ -1109,11 +1201,11 @@ pub fn render_schematic_svg(project: &Project, enclosure: &EnclosurePreset) -> S
         116.0_f32
     };
     let brk_y = bus_y + 46.0 + group_zone_h + 36.0;
-    let cable_top = brk_y + if has_out_shunt { 68.0_f32 } else { 42.0_f32 };
+    let cable_top = brk_y + if has_out_shunt { 72.0_f32 } else { 52.0_f32 };
     let cable_h = 115.0_f32;
     let table_top = cable_top + cable_h;
 
-    let row_heights = [38.0_f32, 24.0, 24.0, 24.0, 24.0, 24.0];
+    let row_heights = [52.0_f32, 24.0, 24.0, 24.0, 24.0, 24.0];
     let table_h: f32 = row_heights.iter().sum();
     let stamp_h = 84.0_f32;
 
@@ -1158,8 +1250,8 @@ pub fn render_schematic_svg(project: &Project, enclosure: &EnclosurePreset) -> S
   <text x="{tx:.1}" y="{y2:.1}" class="hdr">та ввідний апарат</text>
   <text x="{tx:.1}" y="{y3:.1}" class="hdr">Апарати захисту</text>
   <text x="{tx:.1}" y="{y4:.1}" class="hdr">(тип, номінал, А)</text>
-  <text x="{tx:.1}" y="{y5:.1}" class="hdr">Марка, переріз кабелю,</text>
-  <text x="{tx:.1}" y="{y6:.1}" class="hdr">довжина (м)</text>
+  <text x="{tx:.1}" y="{y5:.1}" class="hdr">Марка, переріз</text>
+  <text x="{tx:.1}" y="{y6:.1}" class="hdr">кабелю, довжина (м)</text>
 "##,
         gl = grid_left, st = top_pad, lw = left_col_w, sh = cable_top - top_pad,
         ct = cable_top, ch = cable_h, gr = grid_right, tx = grid_left + 8.0,
@@ -1305,14 +1397,19 @@ pub fn render_schematic_svg(project: &Project, enclosure: &EnclosurePreset) -> S
             svg.push_str(&svg_attached_shunt(cx, brk_y, bus_y, bus_y + 10.0, shunt));
         }
 
-        // Повернутая на 90° подпись аппарата слева от УГО (как на чертеже ЕТР)
-        let lx = cx - 22.0;
+        // Повернутая на 90° подпись аппарата справа от УГО (не перекрывает блок ΔI слева у ПЗВ/дифавтоматов и не вылезает за рамку)
+        let rx1 = cx + 22.0;
+        let rx2 = cx + 32.5;
+        let rx3 = cx + 42.5;
         svg.push_str(&format!(
-            r##"  <text x="{lx:.1}" y="{by:.1}" text-anchor="middle" class="vtxt" font-weight="bold" transform="rotate(-90 {lx:.1} {by:.1})">{d}</text>
-  <text x="{lx2:.1}" y="{by:.1}" text-anchor="middle" class="vsub" transform="rotate(-90 {lx2:.1} {by:.1})">{a} {r}</text>
+            r##"  <text x="{rx1:.1}" y="{by:.1}" text-anchor="middle" class="vtxt" font-weight="bold" transform="rotate(-90 {rx1:.1} {by:.1})">{d}</text>
+  <text x="{rx2:.1}" y="{by:.1}" text-anchor="middle" class="vsub" transform="rotate(-90 {rx2:.1} {by:.1})">{a}</text>
+  <text x="{rx3:.1}" y="{by:.1}" text-anchor="middle" class="vsub" transform="rotate(-90 {rx3:.1} {by:.1})">{r}</text>
 "##,
-            lx = lx - 10.0, lx2 = lx, by = brk_y,
-            d = escape_xml(&dev.designation), a = escape_xml(&dev.article), r = escape_xml(&dev.rating),
+            rx1 = rx1, rx2 = rx2, rx3 = rx3, by = brk_y,
+            d = escape_xml(&dev.designation),
+            a = escape_xml(&truncate_chars(&dev.article, 16)),
+            r = escape_xml(&truncate_chars(&dev.rating, 16)),
         ));
 
         // Линия кабеля вниз до таблицы + повернутая на 90° маркировка кабеля
@@ -1372,29 +1469,34 @@ pub fn render_schematic_svg(project: &Project, enclosure: &EnclosurePreset) -> S
                 ));
             }
             if let Some(dev) = plan.outgoing.get(cidx) {
-                let val = match r_idx {
-                    0 => {
-                        if !dev.room.is_empty() && !dev.load_label.is_empty() {
-                            format!("{}: {}", truncate_chars(&dev.room, 10), truncate_chars(&dev.load_label, 10))
-                        } else if !dev.room.is_empty() {
-                            truncate_chars(&dev.room, 15)
-                        } else if !dev.load_label.is_empty() {
-                            truncate_chars(&dev.load_label, 15)
-                        } else {
-                            truncate_chars(&dev.name, 14)
-                        }
-                    }
-                    1 => if dev.group_no.is_empty() { format!("гр.{}", cidx + 1) } else { dev.group_no.clone() },
-                    2 => format!("{:.2}", dev.power_kw),
-                    3 => format!("{:.2}", dev.calc_current_a()),
-                    4 => format!("{:.2}", dev.cos_phi),
-                    _ => dev.phase.clone(),
-                };
-                svg.push_str(&format!(
-                    r##"  <text x="{cx:.1}" y="{ty:.1}" text-anchor="middle" class="cell">{v}</text>
+                if r_idx == 0 {
+                    let lines = build_consumer_cell_lines(dev, 16);
+                    let line_h = 11.5_f32;
+                    let block_h = (lines.len().saturating_sub(1) as f32) * line_h;
+                    let start_y = cur_y + rh * 0.5 - block_h * 0.5 + 3.0;
+                    for (li, (line_txt, is_bold)) in lines.iter().enumerate() {
+                        let ly = start_y + li as f32 * line_h;
+                        let weight = if *is_bold { r#" font-weight="bold""# } else { "" };
+                        svg.push_str(&format!(
+                            r##"  <text x="{cx:.1}" y="{ly:.1}" text-anchor="middle" class="cell"{w}>{v}</text>
 "##,
-                    cx = cx, ty = cur_y + rh * 0.5 + 3.5, v = escape_xml(&val),
-                ));
+                            cx = cx, ly = ly, w = weight, v = escape_xml(line_txt),
+                        ));
+                    }
+                } else {
+                    let val = match r_idx {
+                        1 => if dev.group_no.is_empty() { format!("гр.{}", cidx + 1) } else { dev.group_no.clone() },
+                        2 => format!("{:.2}", dev.power_kw),
+                        3 => format!("{:.2}", dev.calc_current_a()),
+                        4 => format!("{:.2}", dev.cos_phi),
+                        _ => dev.phase.clone(),
+                    };
+                    svg.push_str(&format!(
+                        r##"  <text x="{cx:.1}" y="{ty:.1}" text-anchor="middle" class="cell">{v}</text>
+"##,
+                        cx = cx, ty = cur_y + rh * 0.5 + 3.5, v = escape_xml(&val),
+                    ));
+                }
             }
         }
         cur_y += rh;
