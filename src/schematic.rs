@@ -1218,8 +1218,9 @@ pub fn render_schematic_svg(project: &Project, enclosure: &EnclosurePreset) -> S
     let mut svg = String::new();
     svg.push_str(&format!(
         r##"<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="{w:.0}" height="{h:.0}" viewBox="0 0 {w:.0} {h:.0}">
+<svg xmlns="http://www.w3.org/2000/svg" width="285mm" height="198mm" viewBox="0 0 {w:.0} {h:.0}" preserveAspectRatio="xMidYMid meet">
   <style>
+    @page {{ size: A4 landscape; margin: 6mm; }}
     .title {{ font: bold 15px sans-serif; fill: #0f172a; }}
     .hdr {{ font: 10px sans-serif; fill: #0f172a; }}
     .cell {{ font: 9.5px sans-serif; fill: #0f172a; }}

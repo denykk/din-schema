@@ -121,12 +121,18 @@ pub fn export_labels_svg(
     enclosure: &EnclosurePreset,
     output_path: &Path,
 ) -> Result<(), String> {
+    let scale_pct = if project.label_print_scale_pct > 0.0 {
+        project.label_print_scale_pct.clamp(70.0_f32, 130.0_f32)
+    } else {
+        100.0_f32
+    };
+    let scale = scale_pct / 100.0_f32;
     let margin_mm = 12.0_f32;
     let gap_between_rows_mm = 8.5_f32;
     let strip_w_mm = enclosure.half_modules_per_row() as f32 * enclosure.half_module_mm;
     let strip_h_mm = enclosure.strip_height_mm;
     let header_h_mm = 9.5_f32;
-    let ruler_h_mm = 14.0_f32;
+    let ruler_h_mm = if project.show_label_ruler { 14.0_f32 } else { 0.0_f32 };
 
     // Фіксуємо аркуш під A4 альбомний (297×210 мм), щоб принтер не розтягував 236 мм на всю ширину
     let content_h_mm = margin_mm
@@ -274,7 +280,8 @@ pub fn export_labels_svg(
         }
     }
 
-    // Контрольна шкала 100 мм (для миттєвої перевірки масштабу 1:1 лінійкою після друку)
+    // Контрольна шкала 100 мм (вмикається галочкою «Шкала» на верхній панелі)
+    if project.show_label_ruler {
     let ruler_y = (total_h_mm - margin_mm - 5.0_f32).max(
         margin_mm
             + header_h_mm
@@ -287,7 +294,7 @@ pub fn export_labels_svg(
   <line x1="{rx0:.2}" y1="{ry:.2}" x2="{rx18:.2}" y2="{ry:.2}" stroke="#1d4ed8" stroke-width="0.9" />
   <line x1="{rx18:.2}" y1="{rt1:.2}" x2="{rx18:.2}" y2="{rb1:.2}" stroke="#1d4ed8" stroke-width="0.4" />
   <text x="{rx18:.2}" y="{rty:.2}" text-anchor="middle" style="font: bold 2.3px sans-serif; fill: #1d4ed8;">18 мм (1М)</text>
-  <text x="{rtx:.2}" y="{ryt:.2}" style="font: 2.5px sans-serif; fill: #475569;">Контроль масштабу 1:1 (рівно 100 мм) • Друк: A4 альбомна, масштаб 100% (Реальний розмір)</text>
+  <text x="{rtx:.2}" y="{ryt:.2}" style="font: 2.5px sans-serif; fill: #475569;">Контроль масштабу 1:1 (рівно 100 мм) • Масштаб друку: {spct:.1}% (A4 альбомна)</text>
 "##,
         rx0 = rx0,
         rx1 = rx0 + 100.0_f32,
@@ -298,6 +305,7 @@ pub fn export_labels_svg(
         rty = ruler_y - 3.4_f32,
         rtx = rx0 + 105.0_f32,
         ryt = ruler_y + 0.8_f32,
+        spct = scale_pct,
     ));
     for step in 0..=10 {
         let tx = rx0 + step as f32 * 10.0_f32;
@@ -320,11 +328,13 @@ pub fn export_labels_svg(
             ));
         }
     }
+    }
 
     let svg = format!(
         r##"<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="{w:.2}mm" height="{h:.2}mm" viewBox="0 0 {w:.2} {h:.2}">
   <style>
+    @page {{ size: A4 landscape; margin: 0; }}
     .title {{ font: bold 4.2px sans-serif; fill: #1e293b; }}
     .row-caption {{ font: bold 3.2px sans-serif; fill: #475569; }}
     .desig {{ font: bold 3.4px sans-serif; fill: #0f172a; }}
@@ -333,8 +343,10 @@ pub fn export_labels_svg(
     .load {{ font: 2.55px sans-serif; fill: #0f172a; }}
   </style>
   <rect x="0" y="0" width="{w:.2}" height="{h:.2}" fill="#ffffff" />
+  <g transform="scale({sc:.5})">
   <text x="{m:.2}" y="{ty:.2}" class="title">{title} — {enc} (масштаб 1:1, крок 1М = {mod_mm:.1} мм)</text>
-{body}</svg>
+{body}  </g>
+</svg>
 "##,
         w = total_w_mm,
         h = total_h_mm,
@@ -343,6 +355,7 @@ pub fn export_labels_svg(
         title = escape_xml(&project.title),
         enc = escape_xml(&enclosure.name),
         mod_mm = enclosure.half_module_mm * 2.0,
+        sc = scale,
         body = body,
     );
 

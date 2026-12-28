@@ -1873,14 +1873,27 @@ impl eframe::App for DinSchemaApp {
                             Ok(_) => {
                                 Self::open_file_in_os(&out);
                                 self.status_message = format!(
-                                    "Наліпки збережено: {} (друкуй у масштабі 100%).",
-                                    out.display()
+                                    "Наліпки збережено: {} (масштаб друку {:.1}%).",
+                                    out.display(),
+                                    self.project.label_print_scale_pct
                                 );
                             }
                             Err(e) => self.status_message = e,
                         }
                     }
                 }
+                ui.add(
+                    egui::DragValue::new(&mut self.project.label_print_scale_pct)
+                        .range(70.0_f32..=130.0_f32)
+                        .speed(0.1_f32)
+                        .fixed_decimals(1)
+                        .suffix("%"),
+                )
+                .on_hover_text(
+                    "Масштаб друку наліпок (%) — наприклад, 95.7% якщо принтер розтягує 100 мм до 104.5 мм",
+                );
+                ui.checkbox(&mut self.project.show_label_ruler, "Шкала")
+                    .on_hover_text("Додати контрольну шкалу 100 мм внизу аркуша наліпок для перевірки масштабу друку");
 
                 if ui.button("Специфікація (CSV)").clicked() {
                     if let Some(out) =

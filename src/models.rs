@@ -478,6 +478,10 @@ fn default_next_busbar_id() -> u64 {
     1
 }
 
+fn default_label_print_scale_pct() -> f32 {
+    100.0
+}
+
 /// Фазна з'єднувальна шина-гребінка (вилка Hager KDN), встановлена на клеми ряду DIN-рейки.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CombBusbar {
@@ -514,6 +518,12 @@ pub struct Project {
     pub busbars: Vec<CombBusbar>,
     #[serde(default = "default_next_busbar_id")]
     pub next_busbar_id: u64,
+    /// Корекція масштабу друку наліпок 1:1 у відсотках (100.0 = без корекції).
+    #[serde(default = "default_label_print_scale_pct")]
+    pub label_print_scale_pct: f32,
+    /// Чи друкувати контрольну шкалу 100 мм внизу аркуша наліпок.
+    #[serde(default)]
+    pub show_label_ruler: bool,
 }
 
 impl Project {
@@ -529,6 +539,8 @@ impl Project {
             bottom_terminals: Vec::new(),
             busbars: Vec::new(),
             next_busbar_id: 1,
+            label_print_scale_pct: 100.0,
+            show_label_ruler: false,
         }
     }
 
